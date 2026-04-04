@@ -1,0 +1,59 @@
+[
+  {
+    "name": "GLP-1R",
+    "full_name": "Glucagon-like peptide-1 receptor",
+    "gene_symbol": "GLP1R",
+    "uniprot_id": "P43220",
+    "type": "GPCR (Class B1)",
+    "chromosome": "6p21.2",
+    "associated_diseases": [
+      {"name": "Type 2 Diabetes Mellitus", "mesh_id": "D003924", "evidence_level": "strong"},
+      {"name": "Obesity", "mesh_id": "D009765", "evidence_level": "strong"},
+      {"name": "Non-alcoholic Steatohepatitis (MASH)", "mesh_id": "D065626", "evidence_level": "moderate"},
+      {"name": "Cardiovascular Disease", "mesh_id": "D002318", "evidence_level": "strong"},
+      {"name": "Alzheimer Disease", "mesh_id": "D000544", "evidence_level": "emerging"},
+      {"name": "Chronic Kidney Disease", "mesh_id": "D051436", "evidence_level": "moderate"}
+    ],
+    "biological_function": "Mediates incretin effect; stimulates insulin secretion, suppresses glucagon, slows gastric emptying, promotes satiety via hypothalamic signaling"
+  },
+  {
+    "name": "GIPR",
+    "full_name": "Glucose-dependent insulinotropic polypeptide receptor",
+    "gene_symbol": "GIPR",
+    "uniprot_id": "P48546",
+    "type": "GPCR (Class B1)",
+    "chromosome": "19q13.32",
+    "associated_diseases": [
+      {"name": "Type 2 Diabetes Mellitus", "mesh_id": "D003924", "evidence_level": "strong"},
+      {"name": "Obesity", "mesh_id": "D009765", "evidence_level": "strong"}
+    ],
+    "biological_function": "Co-agonism with GLP-1R enhances insulin secretion and weight loss; involved in lipid metabolism and bone remodeling"
+  },
+  {
+    "name": "GCGR",
+    "full_name": "Glucagon receptor",
+    "gene_symbol": "GCGR",
+    "uniprot_id": "P47871",
+    "type": "GPCR (Class B1)",
+    "chromosome": "17q25.3",
+    "associated_diseases": [
+      {"name": "Obesity", "mesh_id": "D009765", "evidence_level": "moderate"},
+      {"name": "Non-alcoholic Steatohepatitis (MASH)", "mesh_id": "D065626", "evidence_level": "strong"},
+      {"name": "Type 2 Diabetes Mellitus", "mesh_id": "D003924", "evidence_level": "moderate"}
+    ],
+    "biological_function": "Glucagon signaling promotes hepatic glucose output, lipolysis, energy expenditure, and thermogenesis; agonism contributes to weight loss and MASH improvement"
+  },
+  {
+    "name": "Amylin receptor",
+    "full_name": "Amylin receptor (CALCR + RAMP1/2/3)",
+    "gene_symbol": "CALCR",
+    "uniprot_id": "P30988",
+    "type": "GPCR complex",
+    "chromosome": "7q21.3",
+    "associated_diseases": [
+      {"name": "Obesity", "mesh_id": "D009765", "evidence_level": "moderate"},
+      {"name": "Type 2 Diabetes Mellitus", "mesh_id": "D003924", "evidence_level": "moderate"}
+    ],
+    "biological_function": "Amylin co-secreted with insulin; promotes satiety, slows gastric emptying; complementary mechanism to GLP-1"
+  }
+]

@@ -1,0 +1,39 @@
+"""Agent state definition for LangGraph."""
+
+from typing import Annotated, Literal, TypedDict
+
+from langgraph.graph.message import add_messages
+
+
+class AgentState(TypedDict):
+    """State shared across all nodes in the agent graph."""
+
+    # User input
+    query: str
+    drug_names: list[str]
+    intent: Literal[
+        "literature", "pipeline", "patent", "regulatory",
+        "kg_query", "full_report", "chat",
+    ]
+
+    # Conversation messages
+    messages: Annotated[list, add_messages]
+
+    # Data source results
+    pubmed_results: list[dict]
+    clinical_trials: list[dict]
+    patent_results: list[dict]
+    fda_approvals: list[dict]
+    nmpa_approvals: list[dict]
+
+    # Knowledge graph extraction
+    entities: list[dict]
+    relations: list[dict]
+
+    # Analysis & output
+    analysis: dict
+    report_markdown: str
+    report_charts: list[dict]
+
+    # Control
+    errors: list[str]

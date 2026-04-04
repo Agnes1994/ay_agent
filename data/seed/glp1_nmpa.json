@@ -1,0 +1,112 @@
+[
+  {
+    "drug_name": "司美格鲁肽注射液",
+    "generic_name_en": "semaglutide",
+    "brand_name": "诺和泰 (Ozempic)",
+    "company": "诺和诺德 (Novo Nordisk)",
+    "approval_number": "国药准字SJ20210003",
+    "approval_date": "2021-04-28",
+    "indication": "2型糖尿病",
+    "dosage_form": "注射液",
+    "specification": "1.34mg/mL",
+    "status": "已上市"
+  },
+  {
+    "drug_name": "司美格鲁肽注射液",
+    "generic_name_en": "semaglutide",
+    "brand_name": "诺和盈 (Wegovy)",
+    "company": "诺和诺德 (Novo Nordisk)",
+    "approval_number": "国药准字SJ20240001",
+    "approval_date": "2024-06-25",
+    "indication": "肥胖或超重成人的体重管理",
+    "dosage_form": "注射液",
+    "specification": "2.4mg",
+    "status": "已上市"
+  },
+  {
+    "drug_name": "利拉鲁肽注射液",
+    "generic_name_en": "liraglutide",
+    "brand_name": "诺和力 (Victoza)",
+    "company": "诺和诺德 (Novo Nordisk)",
+    "approval_number": "国药准字SJ20110029",
+    "approval_date": "2011-09-14",
+    "indication": "2型糖尿病",
+    "dosage_form": "注射液",
+    "specification": "6mg/mL",
+    "status": "已上市"
+  },
+  {
+    "drug_name": "利拉鲁肽注射液",
+    "generic_name_en": "liraglutide",
+    "brand_name": "诺和盈 (Saxenda)",
+    "company": "诺和诺德 (Novo Nordisk)",
+    "approval_number": "国药准字SJ20230003",
+    "approval_date": "2023-07-04",
+    "indication": "肥胖或超重成人的体重管理",
+    "dosage_form": "注射液",
+    "specification": "6mg/mL",
+    "status": "已上市"
+  },
+  {
+    "drug_name": "度拉糖肽注射液",
+    "generic_name_en": "dulaglutide",
+    "brand_name": "度易达 (Trulicity)",
+    "company": "礼来 (Eli Lilly)",
+    "approval_number": "国药准字SJ20190006",
+    "approval_date": "2019-02-28",
+    "indication": "2型糖尿病",
+    "dosage_form": "注射液",
+    "specification": "0.75mg/0.5mL; 1.5mg/0.5mL",
+    "status": "已上市"
+  },
+  {
+    "drug_name": "艾塞那肽注射液",
+    "generic_name_en": "exenatide",
+    "brand_name": "百泌达 (Byetta)",
+    "company": "阿斯利康 (AstraZeneca)",
+    "approval_number": "国药准字J20090150",
+    "approval_date": "2009-08-12",
+    "indication": "2型糖尿病",
+    "dosage_form": "注射液",
+    "specification": "0.25mg/mL",
+    "status": "已上市"
+  },
+  {
+    "drug_name": "替尔泊肽注射液",
+    "generic_name_en": "tirzepatide",
+    "brand_name": "穆峰达 (Mounjaro)",
+    "company": "礼来 (Eli Lilly)",
+    "approval_number": "国药准字SJ20230015",
+    "approval_date": "2023-09-04",
+    "indication": "2型糖尿病",
+    "dosage_form": "注射液",
+    "specification": "2.5mg/0.5mL等",
+    "status": "已上市"
+  },
+  {
+    "drug_name": "贝那鲁肽注射液",
+    "generic_name_en": "beinaglutide",
+    "brand_name": "谊生泰",
+    "company": "上海仁会生物",
+    "approval_number": "国药准字S20160007",
+    "approval_date": "2016-12-14",
+    "indication": "2型糖尿病",
+    "dosage_form": "注射液",
+    "specification": "4.2mg/mL",
+    "status": "已上市",
+    "notes": "国产原研GLP-1类似物"
+  },
+  {
+    "drug_name": "玛仕度肽注射液",
+    "generic_name_en": "mazdutide",
+    "brand_name": "",
+    "company": "信达生物 (Innovent Biologics)",
+    "approval_number": "",
+    "approval_date": null,
+    "indication": "肥胖/2型糖尿病",
+    "dosage_form": "注射液",
+    "specification": "",
+    "status": "NDA审评中",
+    "notes": "GLP-1R/GCGR双靶点激动剂; 中国III期数据优异; 预计2025年获批"
+  }
+]

@@ -1,0 +1,98 @@
+[
+  {
+    "patent_id": "US8129562",
+    "title": "GLP-1 analogues (Semaglutide composition of matter)",
+    "assignee": "Novo Nordisk",
+    "filing_date": "2007-06-05",
+    "grant_date": "2012-03-06",
+    "expiry_estimate": "2026-12-05",
+    "jurisdiction": "US",
+    "type": "composition_of_matter",
+    "drug": "semaglutide",
+    "abstract": "Novel GLP-1 analogues with extended half-life through albumin binding fatty acid chain; covers the semaglutide molecule."
+  },
+  {
+    "patent_id": "US10159713",
+    "title": "Semaglutide oral formulation with SNAC",
+    "assignee": "Novo Nordisk",
+    "filing_date": "2016-03-15",
+    "grant_date": "2018-12-25",
+    "expiry_estimate": "2036-03-15",
+    "jurisdiction": "US",
+    "type": "formulation",
+    "drug": "semaglutide (oral)",
+    "abstract": "Oral formulation of semaglutide using sodium N-[8-(2-hydroxybenzoyl)amino]caprylate (SNAC) as absorption enhancer."
+  },
+  {
+    "patent_id": "US9474780",
+    "title": "GIP/GLP-1 dual agonist peptides (Tirzepatide)",
+    "assignee": "Eli Lilly",
+    "filing_date": "2014-10-02",
+    "grant_date": "2016-10-25",
+    "expiry_estimate": "2034-10-02",
+    "jurisdiction": "US",
+    "type": "composition_of_matter",
+    "drug": "tirzepatide",
+    "abstract": "Novel dual GIP and GLP-1 receptor agonist peptides with modified amino acid sequences for enhanced dual receptor activity."
+  },
+  {
+    "patent_id": "US8367069",
+    "title": "Liraglutide composition and methods of use",
+    "assignee": "Novo Nordisk",
+    "filing_date": "2005-07-04",
+    "grant_date": "2013-02-05",
+    "expiry_estimate": "2024-06-05",
+    "jurisdiction": "US",
+    "type": "composition_of_matter",
+    "drug": "liraglutide",
+    "abstract": "GLP-1 derivative acylated with palmitic acid via glutamic acid spacer for albumin binding and once-daily dosing."
+  },
+  {
+    "patent_id": "US8748380",
+    "title": "Dulaglutide - GLP-1 Fc fusion protein",
+    "assignee": "Eli Lilly",
+    "filing_date": "2010-03-26",
+    "grant_date": "2014-06-10",
+    "expiry_estimate": "2030-03-26",
+    "jurisdiction": "US",
+    "type": "composition_of_matter",
+    "drug": "dulaglutide",
+    "abstract": "GLP-1 analogue fused to modified IgG4-Fc for once-weekly dosing through FcRn-mediated recycling."
+  },
+  {
+    "patent_id": "US11753440",
+    "title": "GIP/GLP-1/glucagon triple receptor agonist (Retatrutide)",
+    "assignee": "Eli Lilly",
+    "filing_date": "2020-06-18",
+    "grant_date": "2023-09-12",
+    "expiry_estimate": "2040-06-18",
+    "jurisdiction": "US",
+    "type": "composition_of_matter",
+    "drug": "retatrutide",
+    "abstract": "Novel triple agonist peptides targeting GIP, GLP-1, and glucagon receptors simultaneously for enhanced metabolic effect."
+  },
+  {
+    "patent_id": "WO2021164745",
+    "title": "Mazdutide - GLP-1/GCGR dual agonist",
+    "assignee": "Innovent Biologics / Eli Lilly",
+    "filing_date": "2021-02-19",
+    "grant_date": null,
+    "expiry_estimate": "2041-02-19",
+    "jurisdiction": "WO",
+    "type": "composition_of_matter",
+    "drug": "mazdutide",
+    "abstract": "Dual GLP-1 and glucagon receptor agonist peptide for treatment of metabolic diseases."
+  },
+  {
+    "patent_id": "US11312720",
+    "title": "Non-peptide GLP-1 receptor agonist (Orforglipron)",
+    "assignee": "Eli Lilly",
+    "filing_date": "2019-11-08",
+    "grant_date": "2022-04-26",
+    "expiry_estimate": "2039-11-08",
+    "jurisdiction": "US",
+    "type": "composition_of_matter",
+    "drug": "orforglipron",
+    "abstract": "Small-molecule non-peptide agonist of the GLP-1 receptor for oral administration."
+  }
+]
