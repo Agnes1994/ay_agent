@@ -8,6 +8,7 @@ async def run(state: AgentState) -> dict:
     """Search for relevant patents."""
     query = state["query"]
     drug_names = state.get("drug_names", [])
+    targets = state.get("targets", [])
 
     all_patents = []
     seen = set()
@@ -24,7 +25,8 @@ async def run(state: AgentState) -> dict:
 
         # Broader search
         if not all_patents:
-            results = await patents.search("GLP-1 receptor agonist")
+            fallback = targets[0] if targets else "GLP-1 receptor agonist"
+            results = await patents.search(fallback)
             for p in results:
                 pid = p.get("patent_id", "")
                 if pid and pid not in seen:

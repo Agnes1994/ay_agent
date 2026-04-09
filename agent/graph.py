@@ -87,6 +87,7 @@ async def run_agent(query: str) -> AgentState:
     initial_state: AgentState = {
         "query": query,
         "drug_names": [],
+        "targets": [],
         "intent": "chat",
         "messages": [],
         "pubmed_results": [],

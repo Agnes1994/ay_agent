@@ -5,6 +5,7 @@ import anthropic
 from config.settings import settings
 from services import vectorstore
 from services import knowledge_graph as kg
+from services import target_kb
 
 RAG_SYSTEM_PROMPT = """You are a biomedical research assistant specializing in drug development and competitive intelligence, with deep expertise in the GLP-1 receptor agonist landscape.
 
@@ -90,13 +91,12 @@ async def query(
 
 def _graph_search(question: str) -> dict | None:
     """Search the knowledge graph for entities mentioned in the question."""
-    # Known GLP-1 drugs for matching
+    # Known GLP-1 drugs for matching (seed list; optional for other targets)
     known_drugs = [
         "semaglutide", "tirzepatide", "liraglutide", "dulaglutide",
         "exenatide", "orforglipron", "retatrutide", "survodutide",
         "cagrilintide", "pemvidutide", "danuglipron", "mazdutide", "ecnoglutide",
     ]
-    known_targets = ["GLP-1R", "GIPR", "GCGR", "GLP1R"]
 
     question_lower = question.lower()
     text_parts = []
@@ -118,23 +118,36 @@ def _graph_search(question: str) -> dict | None:
             except Exception:
                 pass
 
-    # Search for target mentions
-    for target in known_targets:
-        if target.lower() in question_lower:
-            try:
-                cypher = """
-                MATCH (t:Target {name: $name})-[r]-(n)
-                RETURN t.name as target, type(r) as rel, labels(n)[0] as label, properties(n) as props
-                """
-                results = kg.run_cypher(cypher, {"name": target})
-                if results:
-                    text_parts.append(f"### Target: {target}")
-                    for rec in results:
-                        node_name = rec["props"].get("name", "unknown")
-                        text_parts.append(f"- {target} --[{rec['rel']}]--> {node_name} ({rec['label']})")
-                    sources.append({"type": "knowledge_graph", "entity": target})
-            except Exception:
-                pass
+    # Search for target mentions using local Target KB (no hardcoded list).
+    try:
+        targets = target_kb.extract_targets_from_text(question)
+    except Exception:
+        targets = []
+
+    for target in targets:
+        try:
+            cypher = """
+            MATCH (t:Target)
+            WHERE toLower(t.name) = toLower($q) OR toLower(coalesce(t.gene_symbol, '')) = toLower($q)
+            MATCH (t)-[r]-(n)
+            RETURN t.name as target, type(r) as rel, labels(n)[0] as label, properties(n) as props
+            LIMIT 80
+            """
+            results = kg.run_cypher(cypher, {"q": target})
+            if results:
+                text_parts.append(f"### Target: {target}")
+                for rec in results[:40]:
+                    node_name = (
+                        rec["props"].get("name")
+                        or rec["props"].get("nct_id")
+                        or rec["props"].get("pmid")
+                        or rec["props"].get("patent_id")
+                        or "unknown"
+                    )
+                    text_parts.append(f"- {target} --[{rec['rel']}]--> {node_name} ({rec['label']})")
+                sources.append({"type": "knowledge_graph", "entity": target})
+        except Exception:
+            pass
 
     if not text_parts:
         # Fallback: try general graph stats

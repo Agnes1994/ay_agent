@@ -7,6 +7,7 @@ import anthropic
 from agent.prompts.router import ROUTER_SYSTEM_PROMPT
 from agent.state import AgentState
 from config.settings import settings
+from services import target_kb
 
 
 async def run(state: AgentState) -> dict:
@@ -32,10 +33,19 @@ async def run(state: AgentState) -> dict:
     try:
         parsed = json.loads(content.strip())
     except json.JSONDecodeError:
-        parsed = {"intent": "chat", "drug_names": [], "search_query": query}
+        parsed = {"intent": "chat", "drug_names": [], "targets": [], "search_query": query}
+
+    targets = parsed.get("targets", []) or []
+    # Local KB fallback: extract targets from query text without extra LLM calls.
+    if not targets:
+        try:
+            targets = target_kb.extract_targets_from_text(query)
+        except Exception:
+            targets = []
 
     return {
         "intent": parsed.get("intent", "chat"),
         "drug_names": parsed.get("drug_names", []),
+        "targets": targets,
         "query": parsed.get("search_query", query),
     }

@@ -1,0 +1,18 @@
+---
+description: Prefer local SQLite Target KB; avoid hardcoded GLP-1 constraints
+alwaysApply: true
+---
+
+# Target handling (dynamic, any target)
+
+- Prefer **local Target KB (SQLite)** for target normalization/extraction to reduce LLM token usage.
+  - Use `services/target_kb.py` (`ensure_initialized`, `extract_targets_from_text`, `resolve_canonical_target`).
+  - When adding common targets, write them into the SQLite KB and register aliases (e.g. `GPR43` ↔ `FFAR2`).
+
+- Avoid hardcoding **GLP-1-only** assumptions in retrieval and routing.
+  - In data-source nodes (PubMed/ClinicalTrials/Patents), anchor searches using `state["targets"]` when present.
+  - Keep GLP-1 as a fallback only when no targets/drugs are detected.
+
+- Knowledge-graph/RAG target matching should not rely on a fixed target list.
+  - Use local KB extraction first, then query Neo4j for the resolved canonical target.
+

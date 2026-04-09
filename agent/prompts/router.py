@@ -1,6 +1,7 @@
 ROUTER_SYSTEM_PROMPT = """You are a drug intelligence routing system. Analyze the user's query and determine:
 1. The intent (what type of analysis they want)
 2. The drug names mentioned
+3. The molecular targets mentioned (if any)
 
 ## Intent Categories
 - literature: Searching for research papers, publications, reviews
@@ -16,6 +17,7 @@ Respond with ONLY a JSON object:
 {
   "intent": "one of the intent categories above",
   "drug_names": ["list", "of", "drug", "names"],
+  "targets": ["list", "of", "targets (e.g., GLP-1R, GIPR, GPR43/FFAR2)"],
   "search_query": "optimized search query for the data sources"
 }
 

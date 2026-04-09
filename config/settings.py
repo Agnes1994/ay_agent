@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # Cache
     cache_dir: str = "data/cache"
 
+    # Local knowledge base (SQLite) for targets
+    target_kb_path: str = "data/kb/targets.db"
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
 

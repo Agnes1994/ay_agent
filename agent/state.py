@@ -11,6 +11,7 @@ class AgentState(TypedDict):
     # User input
     query: str
     drug_names: list[str]
+    targets: list[str]
     intent: Literal[
         "literature", "pipeline", "patent", "regulatory",
         "kg_query", "full_report", "chat",

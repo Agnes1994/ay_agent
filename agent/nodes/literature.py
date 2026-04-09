@@ -9,6 +9,7 @@ async def run(state: AgentState) -> dict:
     """Search PubMed for relevant literature."""
     query = state["query"]
     drug_names = state.get("drug_names", [])
+    targets = state.get("targets", [])
 
     # Build search query
     if drug_names:
@@ -17,9 +18,10 @@ async def run(state: AgentState) -> dict:
     else:
         search_query = query
 
-    # Ensure GLP-1 context
-    if "glp-1" not in search_query.lower() and "glp1" not in search_query.lower():
-        search_query = f"GLP-1 receptor agonist AND ({search_query})"
+    # If targets are known, anchor literature search around them.
+    if targets:
+        target_terms = " OR ".join(f'"{t}"' for t in targets)
+        search_query = f"({target_terms}) AND ({search_query})"
 
     try:
         articles = await pubmed.search_and_fetch(search_query)

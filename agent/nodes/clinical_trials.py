@@ -8,6 +8,7 @@ async def run(state: AgentState) -> dict:
     """Search ClinicalTrials.gov for GLP-1 related trials."""
     query = state["query"]
     drug_names = state.get("drug_names", [])
+    targets = state.get("targets", [])
 
     all_trials = []
     seen_nct = set()
@@ -23,7 +24,8 @@ async def run(state: AgentState) -> dict:
 
         # Also search broader GLP-1 query if no drug-specific results
         if not all_trials:
-            trials = await clinicaltrials.search_studies(query="GLP-1 receptor agonist")
+            fallback = targets[0] if targets else "GLP-1 receptor agonist"
+            trials = await clinicaltrials.search_studies(query=fallback)
             for t in trials:
                 if t["nct_id"] not in seen_nct:
                     seen_nct.add(t["nct_id"])
