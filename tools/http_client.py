@@ -1,4 +1,4 @@
-"""Shared HTTP client with caching (synchronous)."""
+"""Shared async HTTP client with caching."""
 
 import hashlib
 import json
@@ -8,6 +8,9 @@ from pathlib import Path
 import httpx
 
 from config.settings import settings
+
+_HEADERS = {"User-Agent": "AY-Agent/1.0"}
+_TIMEOUT = 30.0
 
 
 def _cache_key(url: str, params: dict | None) -> str:
@@ -38,20 +41,20 @@ def set_cache(url: str, params: dict | None, data: dict) -> None:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-def fetch_json(
+async def fetch_json(
     url: str,
     params: dict | None = None,
     use_cache: bool = True,
     cache_max_age: int = 86400,
 ) -> dict:
-    """GET request returning JSON, with optional caching."""
+    """Async GET request returning JSON, with optional caching."""
     if use_cache:
         cached = get_cache(url, params, cache_max_age)
         if cached is not None:
             return cached
 
-    with httpx.Client(timeout=30.0, headers={"User-Agent": "AY-Agent/1.0"}, follow_redirects=True) as client:
-        resp = client.get(url, params=params)
+    async with httpx.AsyncClient(timeout=_TIMEOUT, headers=_HEADERS, follow_redirects=True) as client:
+        resp = await client.get(url, params=params)
         resp.raise_for_status()
         data = resp.json()
 
@@ -61,9 +64,9 @@ def fetch_json(
     return data
 
 
-def fetch_xml(url: str, params: dict | None = None) -> str:
-    """GET request returning raw XML text."""
-    with httpx.Client(timeout=30.0, headers={"User-Agent": "AY-Agent/1.0"}, follow_redirects=True) as client:
-        resp = client.get(url, params=params)
+async def fetch_xml(url: str, params: dict | None = None) -> str:
+    """Async GET request returning raw XML text."""
+    async with httpx.AsyncClient(timeout=_TIMEOUT, headers=_HEADERS, follow_redirects=True) as client:
+        resp = await client.get(url, params=params)
         resp.raise_for_status()
         return resp.text

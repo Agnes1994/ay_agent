@@ -15,7 +15,7 @@ def _base_params() -> dict:
     return params
 
 
-def search(query: str, max_results: int | None = None) -> list[str]:
+async def search(query: str, max_results: int | None = None) -> list[str]:
     """Search PubMed and return a list of PMIDs."""
     max_results = max_results or settings.pubmed_max_results
     params = {
@@ -26,11 +26,11 @@ def search(query: str, max_results: int | None = None) -> list[str]:
         "retmode": "json",
         "sort": "date",
     }
-    data = fetch_json(f"{BASE_URL}/esearch.fcgi", params=params)
+    data = await fetch_json(f"{BASE_URL}/esearch.fcgi", params=params)
     return data.get("esearchresult", {}).get("idlist", [])
 
 
-def fetch_abstracts(pmids: list[str]) -> list[dict]:
+async def fetch_abstracts(pmids: list[str]) -> list[dict]:
     """Fetch article details for a list of PMIDs."""
     if not pmids:
         return []
@@ -42,7 +42,7 @@ def fetch_abstracts(pmids: list[str]) -> list[dict]:
         "rettype": "abstract",
         "retmode": "xml",
     }
-    xml_text = fetch_xml(f"{BASE_URL}/efetch.fcgi", params=params)
+    xml_text = await fetch_xml(f"{BASE_URL}/efetch.fcgi", params=params)
     return _parse_pubmed_xml(xml_text)
 
 
@@ -109,7 +109,7 @@ def _parse_pubmed_xml(xml_text: str) -> list[dict]:
     return results
 
 
-def search_and_fetch(query: str, max_results: int | None = None) -> list[dict]:
+async def search_and_fetch(query: str, max_results: int | None = None) -> list[dict]:
     """Search PubMed and fetch abstracts in one call."""
-    pmids = search(query, max_results)
-    return fetch_abstracts(pmids)
+    pmids = await search(query, max_results)
+    return await fetch_abstracts(pmids)

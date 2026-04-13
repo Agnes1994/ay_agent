@@ -58,7 +58,8 @@ if st.button("Search FDA", type="primary"):
     with st.spinner("Querying openFDA..."):
         try:
             from tools import fda
-            results = fda.search_approvals(fda_drug)
+            from tools.async_helper import run_async
+            results = run_async(fda.search_approvals(fda_drug))
             if results:
                 st.dataframe(pd.DataFrame(results), width='stretch', hide_index=True)
             else:

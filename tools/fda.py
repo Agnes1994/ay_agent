@@ -5,13 +5,13 @@ from tools.http_client import fetch_json
 BASE_URL = "https://api.fda.gov"
 
 
-def search_approvals(drug_name: str, limit: int = 10) -> list[dict]:
+async def search_approvals(drug_name: str, limit: int = 10) -> list[dict]:
     params = {
         "search": f'openfda.generic_name:"{drug_name}"',
         "limit": limit,
     }
     try:
-        data = fetch_json(f"{BASE_URL}/drug/drugsfda.json", params=params)
+        data = await fetch_json(f"{BASE_URL}/drug/drugsfda.json", params=params)
     except Exception:
         return []
 
@@ -44,13 +44,13 @@ def search_approvals(drug_name: str, limit: int = 10) -> list[dict]:
     return results
 
 
-def search_labels(drug_name: str, limit: int = 3) -> list[dict]:
+async def search_labels(drug_name: str, limit: int = 3) -> list[dict]:
     params = {
         "search": f'openfda.generic_name:"{drug_name}"',
         "limit": limit,
     }
     try:
-        data = fetch_json(f"{BASE_URL}/drug/label.json", params=params)
+        data = await fetch_json(f"{BASE_URL}/drug/label.json", params=params)
     except Exception:
         return []
 

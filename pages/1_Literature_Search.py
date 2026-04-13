@@ -22,8 +22,9 @@ if st.button("\U0001f50d Search PubMed", type="primary"):
     with st.spinner("Searching PubMed..."):
         try:
             from tools import pubmed
+            from tools.async_helper import run_async
 
-            articles = pubmed.search_and_fetch(search_query, max_results)
+            articles = run_async(pubmed.search_and_fetch(search_query, max_results))
 
             if articles:
                 st.session_state["literature_results"] = articles

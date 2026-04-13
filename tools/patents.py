@@ -22,7 +22,7 @@ def _load_seed() -> list[dict]:
     return _cache
 
 
-def search(query: str, max_results: int = 10) -> list[dict]:
+async def search(query: str, max_results: int = 10) -> list[dict]:
     # Seed data first
     data = _load_seed()
     query_lower = query.lower()

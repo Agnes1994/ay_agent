@@ -19,7 +19,7 @@ def _load_seed() -> list[dict]:
     return _cache
 
 
-def search(drug_name: str) -> list[dict]:
+async def search(drug_name: str) -> list[dict]:
     data = _load_seed()
     drug_lower = drug_name.lower()
     return [
@@ -31,5 +31,5 @@ def search(drug_name: str) -> list[dict]:
     ]
 
 
-def get_all() -> list[dict]:
+async def get_all() -> list[dict]:
     return _load_seed()

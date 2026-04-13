@@ -6,7 +6,7 @@ from tools.http_client import fetch_json
 BASE_URL = "https://clinicaltrials.gov/api/v2"
 
 
-def search_studies(
+async def search_studies(
     query: str,
     condition: str = "",
     phase: str = "",
@@ -31,7 +31,7 @@ def search_studies(
     if status:
         params["filter.overallStatus"] = status
 
-    data = fetch_json(f"{BASE_URL}/studies", params=params)
+    data = await fetch_json(f"{BASE_URL}/studies", params=params)
     studies = data.get("studies", [])
     return [_parse_study(s) for s in studies]
 
@@ -69,6 +69,6 @@ def _parse_study(study: dict) -> dict:
     }
 
 
-def get_study(nct_id: str) -> dict:
-    data = fetch_json(f"{BASE_URL}/studies/{nct_id}", params={"format": "json"})
+async def get_study(nct_id: str) -> dict:
+    data = await fetch_json(f"{BASE_URL}/studies/{nct_id}", params={"format": "json"})
     return _parse_study(data)

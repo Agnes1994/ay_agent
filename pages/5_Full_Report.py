@@ -25,6 +25,7 @@ if st.button("\U0001f680 Generate Full Report", type="primary"):
 
     try:
         from tools import pubmed, clinicaltrials, fda, nmpa, patents
+        from tools.async_helper import run_async
         from services.report_builder import generate_chart_configs
 
         import anthropic
@@ -33,25 +34,25 @@ if st.button("\U0001f680 Generate Full Report", type="primary"):
         # Step 1: Gather data
         progress.progress(10, text="\U0001f4da Searching PubMed...")
         try:
-            pubmed_results = pubmed.search_and_fetch("GLP-1 receptor agonist", 10)
+            pubmed_results = run_async(pubmed.search_and_fetch("GLP-1 receptor agonist", 10))
         except Exception:
             pubmed_results = []
 
         progress.progress(25, text="\U0001f3ed Searching ClinicalTrials.gov...")
         try:
-            trial_results = clinicaltrials.search_studies("GLP-1 receptor agonist")
+            trial_results = run_async(clinicaltrials.search_studies("GLP-1 receptor agonist"))
         except Exception:
             trial_results = []
 
         progress.progress(40, text="\U0001f4c4 Searching patents...")
-        patent_results = patents.search("GLP-1")
+        patent_results = run_async(patents.search("GLP-1"))
 
         progress.progress(50, text="\U0001f4cb Checking regulatory status...")
-        nmpa_results = nmpa.get_all()
+        nmpa_results = run_async(nmpa.get_all())
         fda_results = []
         for drug in ["semaglutide", "tirzepatide", "liraglutide"]:
             try:
-                fda_results.extend(fda.search_approvals(drug))
+                fda_results.extend(run_async(fda.search_approvals(drug)))
             except Exception:
                 pass
 

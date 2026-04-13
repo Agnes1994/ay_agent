@@ -98,7 +98,8 @@ if st.button("Search Trials", type="primary"):
     with st.spinner("Searching ClinicalTrials.gov..."):
         try:
             from tools import clinicaltrials
-            trials = clinicaltrials.search_studies(trial_query)
+            from tools.async_helper import run_async
+            trials = run_async(clinicaltrials.search_studies(trial_query))
             if trials:
                 trial_df = pd.DataFrame([
                     {"NCT ID": t["nct_id"], "Title": t["title"][:80], "Phase": t["phase"], "Status": t["status"], "Sponsor": t["sponsor"], "Start": t["start_date"]}
