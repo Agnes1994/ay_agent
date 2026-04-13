@@ -7,6 +7,7 @@ import anthropic
 from agent.prompts.router import ROUTER_SYSTEM_PROMPT
 from agent.state import AgentState
 from config.settings import settings
+from services.target_kb import extract_targets_from_text
 
 
 async def run(state: AgentState) -> dict:
@@ -34,9 +35,13 @@ async def run(state: AgentState) -> dict:
     except json.JSONDecodeError:
         parsed = {"intent": "chat", "drug_names": [], "search_query": query}
 
+    drug_names = parsed.get("drug_names", [])
+    llm_targets = parsed.get("targets", [])
+    targets = extract_targets_from_text(drug_names, llm_targets)
+
     return {
         "intent": parsed.get("intent", "chat"),
-        "drug_names": parsed.get("drug_names", []),
-        "targets": parsed.get("targets", []),
+        "drug_names": drug_names,
+        "targets": targets,
         "query": parsed.get("search_query", query),
     }
