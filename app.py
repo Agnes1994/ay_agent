@@ -33,19 +33,6 @@ with st.sidebar:
     st.markdown("## \U0001f48a Drug Intelligence")
     st.caption("AI-powered literature mining & competitive analysis")
     st.divider()
-
-    st.markdown("### \u26a1 Quick Actions")
-    quick_actions = {
-        "\U0001f4da Literature Search": "1_Literature_Search",
-        "\U0001f3ed Pipeline Analysis": "2_Pipeline_Analysis",
-        "\U0001f9ec Knowledge Graph": "3_Knowledge_Graph",
-        "\U0001f4cb Regulatory Status": "4_Regulatory_Status",
-        "\U0001f4ca Full Report": "5_Full_Report",
-    }
-    for label, page in quick_actions.items():
-        st.page_link(f"pages/{page}.py", label=label)
-
-    st.divider()
     st.markdown("### \U0001f9e0 Tech Stack")
     st.caption("Claude AI + LangGraph + Neo4j + ChromaDB")
 
