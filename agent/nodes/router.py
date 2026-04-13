@@ -37,5 +37,6 @@ async def run(state: AgentState) -> dict:
     return {
         "intent": parsed.get("intent", "chat"),
         "drug_names": parsed.get("drug_names", []),
+        "targets": parsed.get("targets", []),
         "query": parsed.get("search_query", query),
     }
