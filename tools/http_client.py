@@ -1,27 +1,13 @@
-"""Shared async HTTP client with retry, rate limiting, and caching."""
+"""Shared HTTP client with caching (synchronous)."""
 
 import hashlib
 import json
-import os
 import time
 from pathlib import Path
 
 import httpx
 
 from config.settings import settings
-
-_client: httpx.AsyncClient | None = None
-
-
-async def get_client() -> httpx.AsyncClient:
-    global _client
-    if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient(
-            timeout=30.0,
-            headers={"User-Agent": "AY-Agent/1.0 (Drug Intelligence Platform)"},
-            follow_redirects=True,
-        )
-    return _client
 
 
 def _cache_key(url: str, params: dict | None) -> str:
@@ -36,7 +22,6 @@ def _cache_path(key: str) -> Path:
 
 
 def get_cache(url: str, params: dict | None = None, max_age: int = 86400) -> dict | None:
-    """Read from local JSON cache. max_age in seconds (default 24h)."""
     path = _cache_path(_cache_key(url, params))
     if not path.exists():
         return None
@@ -53,7 +38,7 @@ def set_cache(url: str, params: dict | None, data: dict) -> None:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-async def fetch_json(
+def fetch_json(
     url: str,
     params: dict | None = None,
     use_cache: bool = True,
@@ -65,10 +50,10 @@ async def fetch_json(
         if cached is not None:
             return cached
 
-    client = await get_client()
-    resp = await client.get(url, params=params)
-    resp.raise_for_status()
-    data = resp.json()
+    with httpx.Client(timeout=30.0, headers={"User-Agent": "AY-Agent/1.0"}, follow_redirects=True) as client:
+        resp = client.get(url, params=params)
+        resp.raise_for_status()
+        data = resp.json()
 
     if use_cache:
         set_cache(url, params, data)
@@ -76,9 +61,9 @@ async def fetch_json(
     return data
 
 
-async def fetch_xml(url: str, params: dict | None = None) -> str:
+def fetch_xml(url: str, params: dict | None = None) -> str:
     """GET request returning raw XML text."""
-    client = await get_client()
-    resp = await client.get(url, params=params)
-    resp.raise_for_status()
-    return resp.text
+    with httpx.Client(timeout=30.0, headers={"User-Agent": "AY-Agent/1.0"}, follow_redirects=True) as client:
+        resp = client.get(url, params=params)
+        resp.raise_for_status()
+        return resp.text

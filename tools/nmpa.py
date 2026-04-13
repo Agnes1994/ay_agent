@@ -1,4 +1,4 @@
-"""NMPA (国家药监局) data tool - uses seed data for demo stability."""
+"""NMPA data tool - uses seed data."""
 
 import json
 from pathlib import Path
@@ -19,28 +19,17 @@ def _load_seed() -> list[dict]:
     return _cache
 
 
-async def search(drug_name: str) -> list[dict]:
-    """
-    Search NMPA approvals by drug name (English or Chinese).
-
-    Uses pre-curated seed data for GLP-1 drugs.
-    """
+def search(drug_name: str) -> list[dict]:
     data = _load_seed()
     drug_lower = drug_name.lower()
-
-    results = []
-    for item in data:
-        if (
-            drug_lower in item.get("drug_name", "").lower()
-            or drug_lower in item.get("generic_name_en", "").lower()
-            or drug_lower in item.get("brand_name", "").lower()
-            or drug_lower in item.get("company", "").lower()
-        ):
-            results.append(item)
-
-    return results
+    return [
+        item for item in data
+        if drug_lower in item.get("drug_name", "").lower()
+        or drug_lower in item.get("generic_name_en", "").lower()
+        or drug_lower in item.get("brand_name", "").lower()
+        or drug_lower in item.get("company", "").lower()
+    ]
 
 
-async def get_all() -> list[dict]:
-    """Return all NMPA GLP-1 approval data."""
+def get_all() -> list[dict]:
     return _load_seed()

@@ -6,23 +6,13 @@ from tools.http_client import fetch_json
 BASE_URL = "https://clinicaltrials.gov/api/v2"
 
 
-async def search_studies(
+def search_studies(
     query: str,
     condition: str = "",
     phase: str = "",
     status: str = "",
     max_results: int | None = None,
 ) -> list[dict]:
-    """
-    Search ClinicalTrials.gov for studies.
-
-    Args:
-        query: Free text search (e.g. "GLP-1 receptor agonist")
-        condition: Filter by condition (e.g. "Type 2 Diabetes")
-        phase: Filter by phase (e.g. "PHASE3")
-        status: Filter by status (e.g. "RECRUITING", "COMPLETED")
-        max_results: Max number of results
-    """
     max_results = max_results or settings.clinicaltrials_max_results
     params = {
         "query.term": query,
@@ -41,14 +31,12 @@ async def search_studies(
     if status:
         params["filter.overallStatus"] = status
 
-    data = await fetch_json(f"{BASE_URL}/studies", params=params)
+    data = fetch_json(f"{BASE_URL}/studies", params=params)
     studies = data.get("studies", [])
-
     return [_parse_study(s) for s in studies]
 
 
 def _parse_study(study: dict) -> dict:
-    """Parse a study from the v2 API response."""
     proto = study.get("protocolSection", {})
     ident = proto.get("identificationModule", {})
     status_mod = proto.get("statusModule", {})
@@ -58,18 +46,11 @@ def _parse_study(study: dict) -> dict:
     interventions_mod = proto.get("armsInterventionsModule", {})
     desc_mod = proto.get("descriptionModule", {})
 
-    # Sponsor
     lead_sponsor = sponsor_mod.get("leadSponsor", {})
-
-    # Interventions
     interventions = []
     for inv in interventions_mod.get("interventions", []):
-        interventions.append({
-            "name": inv.get("name", ""),
-            "type": inv.get("type", ""),
-        })
+        interventions.append({"name": inv.get("name", ""), "type": inv.get("type", "")})
 
-    # Phases
     phases = design_mod.get("phases", [])
 
     return {
@@ -88,7 +69,6 @@ def _parse_study(study: dict) -> dict:
     }
 
 
-async def get_study(nct_id: str) -> dict:
-    """Get details for a specific study by NCT ID."""
-    data = await fetch_json(f"{BASE_URL}/studies/{nct_id}", params={"format": "json"})
+def get_study(nct_id: str) -> dict:
+    data = fetch_json(f"{BASE_URL}/studies/{nct_id}", params={"format": "json"})
     return _parse_study(data)

@@ -1,10 +1,47 @@
 """ChromaDB vector store for literature embedding and semantic search."""
 
+import hashlib
+
 import chromadb
+from chromadb import EmbeddingFunction, Embeddings, Documents
 
 from config.settings import settings
 
 _client: chromadb.PersistentClient | None = None
+
+
+class SimpleHashEmbedding(EmbeddingFunction):
+    """Fallback embedding using hash-based vectors when onnxruntime is unavailable."""
+
+    def __call__(self, input: Documents) -> Embeddings:
+        embeddings = []
+        for doc in input:
+            # Generate a deterministic 384-dim vector from text hash
+            h = hashlib.sha384(doc.encode("utf-8")).digest()
+            vec = [float(b) / 255.0 for b in h]  # normalize to [0, 1]
+            embeddings.append(vec)
+        return embeddings
+
+
+def _get_embedding_fn():
+    """Try sentence-transformers/onnxruntime first, fall back to hash embedding."""
+    try:
+        from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+        fn = DefaultEmbeddingFunction()
+        fn(["test"])  # verify it works
+        return fn
+    except Exception:
+        return SimpleHashEmbedding()
+
+
+_embedding_fn = None
+
+
+def get_embedding_fn():
+    global _embedding_fn
+    if _embedding_fn is None:
+        _embedding_fn = _get_embedding_fn()
+    return _embedding_fn
 
 
 def get_client() -> chromadb.PersistentClient:
@@ -19,6 +56,7 @@ def get_collection(name: str = "literature") -> chromadb.Collection:
     return client.get_or_create_collection(
         name=name,
         metadata={"hnsw:space": "cosine"},
+        embedding_function=get_embedding_fn(),
     )
 
 

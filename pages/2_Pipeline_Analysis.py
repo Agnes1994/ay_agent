@@ -1,6 +1,5 @@
 """Page 2: Competitive Pipeline Analysis."""
 
-import asyncio
 import json
 from pathlib import Path
 
@@ -13,7 +12,7 @@ st.set_page_config(page_title="Pipeline Analysis", page_icon="\U0001f3ed", layou
 
 st.title("\U0001f3ed GLP-1 Competitive Pipeline Analysis")
 
-# Load seed data for immediate display
+
 @st.cache_data
 def load_seed_drugs():
     path = Path("data/seed/glp1_drugs.json")
@@ -22,12 +21,11 @@ def load_seed_drugs():
             return json.load(f)
     return []
 
+
 drugs = load_seed_drugs()
 
 if drugs:
-    # Pipeline overview table
     st.subheader("\U0001f4ca Pipeline Overview")
-
     df = pd.DataFrame([
         {
             "Drug": d["generic_name"],
@@ -40,64 +38,38 @@ if drugs:
         }
         for d in drugs
     ])
+    st.dataframe(df, width='stretch', hide_index=True)
 
-    st.dataframe(
-        df,
-        use_container_width=True,
-        hide_index=True,
-        column_config={
-            "Drug": st.column_config.TextColumn("Drug", width="medium"),
-            "Phase": st.column_config.TextColumn("Phase", width="small"),
-        },
-    )
-
-    # Charts
     col1, col2 = st.columns(2)
-
     with col1:
-        # Phase distribution
         phase_counts = df["Phase"].value_counts()
         fig = go.Figure(go.Funnel(
             y=phase_counts.index.tolist(),
             x=phase_counts.values.tolist(),
             textinfo="value+percent initial",
-            marker=dict(color=["#1a73e8", "#34a853", "#fbbc04", "#ea4335", "#9c27b0"]),
         ))
         fig.update_layout(title="Pipeline by Development Phase", height=400)
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width='stretch')
 
     with col2:
-        # Company distribution
         company_counts = df["Company"].value_counts()
-        fig = px.pie(
-            values=company_counts.values,
-            names=company_counts.index,
-            title="Pipeline Distribution by Company",
-            hole=0.4,
-        )
+        fig = px.pie(values=company_counts.values, names=company_counts.index, title="Distribution by Company", hole=0.4)
         fig.update_layout(height=400)
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width='stretch')
 
     # Target coverage
-    st.subheader("\U0001f3af Target Coverage Analysis")
+    st.subheader("\U0001f3af Target Coverage")
     target_data = []
     for d in drugs:
         for t in d.get("targets", []):
             target_data.append({"Drug": d["generic_name"], "Target": t, "Phase": d["phase"], "Company": d["company"]})
-
     if target_data:
         target_df = pd.DataFrame(target_data)
-        fig = px.treemap(
-            target_df,
-            path=["Target", "Company", "Drug"],
-            title="Target-Company-Drug Landscape",
-            color="Target",
-            color_discrete_map={"GLP-1R": "#1a73e8", "GIPR": "#34a853", "GCGR": "#fbbc04", "Amylin receptor": "#ea4335"},
-        )
+        fig = px.treemap(target_df, path=["Target", "Company", "Drug"], title="Target-Company-Drug Landscape", color="Target")
         fig.update_layout(height=500)
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width='stretch')
 
-    # Drug comparison radar
+    # Radar
     st.subheader("\U0001f4c8 Drug Comparison")
     categories = ["HbA1c Reduction", "Weight Loss", "CV Benefit", "Oral Available", "Dosing Convenience", "Safety"]
     drug_scores = {
@@ -107,21 +79,15 @@ if drugs:
         "dulaglutide": [7, 5, 7, 3, 9, 8],
         "exenatide": [6, 4, 5, 3, 7, 7],
     }
-
-    selected = st.multiselect("Select drugs to compare", list(drug_scores.keys()), default=["semaglutide", "tirzepatide"])
-
+    selected = st.multiselect("Select drugs", list(drug_scores.keys()), default=["semaglutide", "tirzepatide"])
     if selected:
         fig = go.Figure()
         cats_closed = categories + [categories[0]]
         for drug in selected:
-            values = drug_scores[drug] + [drug_scores[drug][0]]
-            fig.add_trace(go.Scatterpolar(r=values, theta=cats_closed, fill="toself", name=drug))
-        fig.update_layout(
-            polar=dict(radialaxis=dict(visible=True, range=[0, 10])),
-            title="Drug Profile Comparison",
-            height=500,
-        )
-        st.plotly_chart(fig, use_container_width=True)
+            vals = drug_scores[drug] + [drug_scores[drug][0]]
+            fig.add_trace(go.Scatterpolar(r=vals, theta=cats_closed, fill="toself", name=drug))
+        fig.update_layout(polar=dict(radialaxis=dict(visible=True, range=[0, 10])), title="Drug Profile Comparison", height=500)
+        st.plotly_chart(fig, width='stretch')
 
 # Live search
 st.divider()
@@ -132,21 +98,13 @@ if st.button("Search Trials", type="primary"):
     with st.spinner("Searching ClinicalTrials.gov..."):
         try:
             from tools import clinicaltrials
-
-            trials = asyncio.run(clinicaltrials.search_studies(trial_query))
+            trials = clinicaltrials.search_studies(trial_query)
             if trials:
                 trial_df = pd.DataFrame([
-                    {
-                        "NCT ID": t["nct_id"],
-                        "Title": t["title"][:80],
-                        "Phase": t["phase"],
-                        "Status": t["status"],
-                        "Sponsor": t["sponsor"],
-                        "Start": t["start_date"],
-                    }
+                    {"NCT ID": t["nct_id"], "Title": t["title"][:80], "Phase": t["phase"], "Status": t["status"], "Sponsor": t["sponsor"], "Start": t["start_date"]}
                     for t in trials
                 ])
-                st.dataframe(trial_df, use_container_width=True, hide_index=True)
+                st.dataframe(trial_df, width='stretch', hide_index=True)
                 st.info(f"Found {len(trials)} clinical trials")
             else:
                 st.warning("No trials found.")

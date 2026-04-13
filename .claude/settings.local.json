@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(c:/Project/ay_agent/.venv/Scripts/python.exe -c ':*)"
+    ]
+  }
+}
