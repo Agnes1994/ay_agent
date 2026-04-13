@@ -9,6 +9,8 @@ async def run(state: AgentState) -> dict:
     query = state["query"]
     drug_names = state.get("drug_names", [])
 
+    targets = state.get("targets", [])
+
     all_trials = []
     seen_nct = set()
 
@@ -21,9 +23,10 @@ async def run(state: AgentState) -> dict:
                     seen_nct.add(t["nct_id"])
                     all_trials.append(t)
 
-        # Also search broader GLP-1 query if no drug-specific results
-        if not all_trials:
-            trials = await clinicaltrials.search_studies(query="GLP-1 receptor agonist")
+        # Also search by targets if no drug-specific results
+        if not all_trials and targets:
+            target_query = " OR ".join(targets)
+            trials = await clinicaltrials.search_studies(query=target_query)
             for t in trials:
                 if t["nct_id"] not in seen_nct:
                     seen_nct.add(t["nct_id"])

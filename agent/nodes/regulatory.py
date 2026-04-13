@@ -7,10 +7,17 @@ from tools import fda, nmpa
 async def run(state: AgentState) -> dict:
     """Check FDA and NMPA approval status."""
     drug_names = state.get("drug_names", [])
+    targets = state.get("targets", [])
 
-    # Default GLP-1 drugs if none specified
-    if not drug_names:
-        drug_names = ["semaglutide", "tirzepatide", "liraglutide", "dulaglutide", "exenatide"]
+    # Expand drug list from targets via KB if none specified
+    if not drug_names and targets:
+        from services.target_kb import get_drugs_for_target
+        seen = set()
+        for t in targets:
+            for d in get_drugs_for_target(t):
+                if d not in seen:
+                    seen.add(d)
+                    drug_names.append(d)
 
     all_fda = []
     all_nmpa = []

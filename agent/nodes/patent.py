@@ -9,6 +9,8 @@ async def run(state: AgentState) -> dict:
     query = state["query"]
     drug_names = state.get("drug_names", [])
 
+    targets = state.get("targets", [])
+
     all_patents = []
     seen = set()
 
@@ -22,9 +24,10 @@ async def run(state: AgentState) -> dict:
                     seen.add(pid)
                     all_patents.append(p)
 
-        # Broader search
-        if not all_patents:
-            results = await patents.search("GLP-1 receptor agonist")
+        # Broader search by targets
+        if not all_patents and targets:
+            target_query = " ".join(targets)
+            results = await patents.search(target_query)
             for p in results:
                 pid = p.get("patent_id", "")
                 if pid and pid not in seen:
