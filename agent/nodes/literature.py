@@ -3,6 +3,7 @@
 from agent.state import AgentState
 from tools import pubmed
 from services import rag as rag_service
+from services.cache import get as cache_get, put as cache_put
 
 
 async def run(state: AgentState) -> dict:
@@ -20,11 +21,16 @@ async def run(state: AgentState) -> dict:
         search_query = query
 
     try:
+        cached = cache_get("pubmed", search_query)
+        if cached is not None:
+            return {"pubmed_results": cached}
+
         articles = await pubmed.search_and_fetch(search_query)
 
         # Index into ChromaDB for RAG
         if articles:
-            indexed = await rag_service.index_pubmed_articles(articles)
+            await rag_service.index_pubmed_articles(articles)
+            cache_put("pubmed", search_query, articles)
 
         return {"pubmed_results": articles}
     except Exception as e:

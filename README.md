@@ -1,17 +1,19 @@
-# GLP-1 Agent Demo
+# Drug Intelligence Agent
 
-AI-powered biomedical literature mining & competitive analysis platform for GLP-1 receptor agonists.
+AI-powered biomedical literature mining & competitive analysis platform.
 
-基于 AI Agent 的 GLP-1 药物文献挖掘与竞品分析平台。
+基于 AI Agent 的药物文献挖掘与竞品分析平台。
 
 ## Features
 
 - **Literature Mining** — PubMed search + RAG-based Q&A with citation
 - **Competitive Pipeline** — ClinicalTrials.gov integration, phase distribution, company landscape
-- **Knowledge Graph** — Neo4j biomedical knowledge graph (Drug → Target → Disease)
+- **Knowledge Graph** — Neo4j biomedical knowledge graph (Drug -> Target -> Disease)
 - **Patent Analysis** — IP landscape, expiry timeline
 - **Regulatory Tracking** — FDA + NMPA approval status comparison
 - **Full Report Generation** — One-click comprehensive competitive intelligence report
+- **AI Chat** — Interactive agent pipeline for natural language queries
+- **Disk Cache** — Search results and LLM reports cached locally with configurable TTL to reduce API costs
 
 ## Architecture
 
@@ -83,18 +85,31 @@ streamlit run app.py
 │   └── patents.py
 ├── services/               # Business logic
 │   ├── rag.py              # Hybrid RAG (vector + graph)
+│   ├── cache.py            # Disk cache with TTL
 │   ├── knowledge_graph.py  # Neo4j operations
 │   ├── entity_extraction.py
+│   ├── target_kb.py        # Target knowledge base
 │   └── vectorstore.py      # ChromaDB wrapper
-└── data/seed/              # Pre-curated GLP-1 data
+└── data/
+    ├── seed/               # Pre-curated seed data
+    └── cache/              # Disk cache (auto-generated)
 ```
+
+## Cache
+
+Search results and generated reports are cached under `data/cache/` with a default TTL of 7 days. On the Full Report page you can:
+- Select cache validity period (1 / 3 / 7 / 30 days)
+- Force refresh to bypass cache and re-fetch all data
+
+Agent pipeline nodes also cache their results automatically.
 
 ## Key Design Decisions
 
 1. **Hybrid RAG** — Combines ChromaDB vector search with Neo4j graph traversal for richer context retrieval
-2. **Seed Data Strategy** — Pre-curated GLP-1 data ensures demo stability even without API keys
+2. **Seed Data Strategy** — Pre-curated seed data ensures demo stability even without API keys
 3. **LangGraph StateGraph** — Explicit state management with conditional routing and parallel node execution
-4. **Entity Extraction** — Claude structured output for NER from literature/trials → knowledge graph
+4. **Entity Extraction** — Claude structured output for NER from literature/trials -> knowledge graph
+5. **Disk Cache** — TTL-based JSON cache reduces redundant API calls and LLM token consumption
 
 ## License
 

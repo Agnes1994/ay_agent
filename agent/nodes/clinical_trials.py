@@ -2,6 +2,7 @@
 
 from agent.state import AgentState
 from tools import clinicaltrials
+from services.cache import get as cache_get, put as cache_put
 
 
 async def run(state: AgentState) -> dict:
@@ -11,11 +12,15 @@ async def run(state: AgentState) -> dict:
 
     targets = state.get("targets", [])
 
+    cache_key = f"{query}|{'|'.join(sorted(drug_names + targets))}"
+    cached = cache_get("trials", cache_key)
+    if cached is not None:
+        return {"clinical_trials": cached}
+
     all_trials = []
     seen_nct = set()
 
     try:
-        # Search by drug names
         for drug in drug_names:
             trials = await clinicaltrials.search_studies(query=drug)
             for t in trials:
@@ -23,7 +28,6 @@ async def run(state: AgentState) -> dict:
                     seen_nct.add(t["nct_id"])
                     all_trials.append(t)
 
-        # Also search by targets if no drug-specific results
         if not all_trials and targets:
             target_query = " OR ".join(targets)
             trials = await clinicaltrials.search_studies(query=target_query)
@@ -32,6 +36,7 @@ async def run(state: AgentState) -> dict:
                     seen_nct.add(t["nct_id"])
                     all_trials.append(t)
 
+        cache_put("trials", cache_key, all_trials)
         return {"clinical_trials": all_trials}
     except Exception as e:
         return {"clinical_trials": [], "errors": [f"ClinicalTrials.gov error: {str(e)}"]}

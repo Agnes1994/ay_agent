@@ -2,6 +2,7 @@
 
 from agent.state import AgentState
 from tools import fda, nmpa
+from services.cache import get as cache_get, put as cache_put
 
 
 async def run(state: AgentState) -> dict:
@@ -19,30 +20,34 @@ async def run(state: AgentState) -> dict:
                     seen.add(d)
                     drug_names.append(d)
 
+    cache_key = f"regulatory|{'|'.join(sorted(drug_names + targets))}"
+    cached = cache_get("regulatory", cache_key)
+    if cached is not None:
+        return cached
+
     all_fda = []
     all_nmpa = []
     errors = []
 
     for drug in drug_names:
-        # FDA
         try:
             fda_results = await fda.search_approvals(drug)
             all_fda.extend(fda_results)
         except Exception as e:
             errors.append(f"FDA error for {drug}: {str(e)}")
 
-        # NMPA
         try:
             nmpa_results = await nmpa.search(drug)
             all_nmpa.extend(nmpa_results)
         except Exception as e:
             errors.append(f"NMPA error for {drug}: {str(e)}")
 
-    # If no drug-specific results, get all NMPA data
     if not all_nmpa:
         all_nmpa = await nmpa.get_all()
 
     result = {"fda_approvals": all_fda, "nmpa_approvals": all_nmpa}
     if errors:
         result["errors"] = errors
+
+    cache_put("regulatory", cache_key, result)
     return result

@@ -2,6 +2,7 @@
 
 from agent.state import AgentState
 from tools import patents
+from services.cache import get as cache_get, put as cache_put
 
 
 async def run(state: AgentState) -> dict:
@@ -11,11 +12,15 @@ async def run(state: AgentState) -> dict:
 
     targets = state.get("targets", [])
 
+    cache_key = f"{query}|{'|'.join(sorted(drug_names + targets))}"
+    cached = cache_get("patents", cache_key)
+    if cached is not None:
+        return {"patent_results": cached}
+
     all_patents = []
     seen = set()
 
     try:
-        # Search by drug names
         for drug in drug_names:
             results = await patents.search(drug)
             for p in results:
@@ -24,7 +29,6 @@ async def run(state: AgentState) -> dict:
                     seen.add(pid)
                     all_patents.append(p)
 
-        # Broader search by targets
         if not all_patents and targets:
             target_query = " ".join(targets)
             results = await patents.search(target_query)
@@ -34,6 +38,7 @@ async def run(state: AgentState) -> dict:
                     seen.add(pid)
                     all_patents.append(p)
 
+        cache_put("patents", cache_key, all_patents)
         return {"patent_results": all_patents}
     except Exception as e:
         return {"patent_results": [], "errors": [f"Patent search error: {str(e)}"]}
