@@ -15,7 +15,7 @@ class AgentState(TypedDict):
     targets: list[str]  # biological targets / mechanisms, e.g. ["GLP-1R", "GIPR"]
     intent: Literal[
         "literature", "pipeline", "patent", "regulatory",
-        "kg_query", "full_report", "chat",
+        "kg_query", "full_report", "chat", "deep_research",
     ]
 
     # Conversation messages

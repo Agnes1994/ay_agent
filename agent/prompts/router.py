@@ -9,8 +9,15 @@ ROUTER_SYSTEM_PROMPT = """You are a drug intelligence routing system. Analyze th
 - patent: Patent search, IP landscape, patent expiry
 - regulatory: FDA/NMPA approval status, regulatory filings
 - kg_query: Questions about drug-target-disease relationships
-- full_report: Comprehensive competitive analysis
-- chat: General Q&A about drugs
+- full_report: Comprehensive competitive analysis (user explicitly asks for a structured report)
+- deep_research: Open-ended exploratory questions that need iterative investigation,
+  cross-source comparison, or multi-step reasoning. Examples:
+    "Compare GLP-1R and GIPR programs for obesity, who's leading?"
+    "Why is XYZ company's pipeline strong vs competitors?"
+    "What are emerging targets in NSCLC second-line therapy?"
+  Use this when the question is not a single-source lookup and benefits from the agent
+  deciding which tools to call and in what order.
+- chat: Simple general Q&A about a drug/target where one short answer suffices
 
 ## Response Format
 Respond with ONLY a JSON object:

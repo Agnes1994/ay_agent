@@ -10,6 +10,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from agent.nodes import (
+    agent_loop,
     analyst,
     clinical_trials,
     kg_builder,
@@ -30,23 +31,29 @@ _CHECKPOINTER = MemorySaver()
 
 
 def route_by_intent(state: AgentState) -> list[str]:
-    """Route to appropriate nodes based on parsed intent."""
+    """根据 router 解析出的 intent 路由到不同后续节点。
+
+    full_report：固定 DAG 并行抓 4 个数据源
+    deep_research：交给 ReAct 工具循环（LLM 自主决定调用次数与顺序）
+    其余意图按数据源拆分
+    """
     intent = state.get("intent", "chat")
 
     if intent == "full_report":
         return ["literature", "clinical_trials", "patent", "regulatory"]
-    elif intent == "literature":
+    if intent == "deep_research":
+        return ["agent_loop"]
+    if intent == "literature":
         return ["literature"]
-    elif intent == "pipeline":
+    if intent == "pipeline":
         return ["clinical_trials"]
-    elif intent == "patent":
+    if intent == "patent":
         return ["patent"]
-    elif intent == "regulatory":
+    if intent == "regulatory":
         return ["regulatory"]
-    elif intent == "kg_query":
-        return ["analyst"]  # Skip data retrieval, use existing KG
-    else:  # chat
+    if intent == "kg_query":
         return ["analyst"]
+    return ["analyst"]  # chat 默认
 
 
 def build_graph() -> StateGraph:
@@ -62,11 +69,10 @@ def build_graph() -> StateGraph:
     g.add_node("kg_builder", kg_builder.run)
     g.add_node("analyst", analyst.run)
     g.add_node("reporter", reporter.run)
+    g.add_node("agent_loop", agent_loop.run)
 
-    # Entry
     g.add_edge(START, "router")
 
-    # Conditional routing from router
     g.add_conditional_edges(
         "router",
         route_by_intent,
@@ -76,10 +82,11 @@ def build_graph() -> StateGraph:
             "patent": "patent",
             "regulatory": "regulatory",
             "analyst": "analyst",
+            "agent_loop": "agent_loop",
         },
     )
 
-    # Data source nodes -> KG builder -> Analyst -> Reporter
+    # 固定 DAG 路径：4 个数据节点 → KG → Analyst → Reporter
     g.add_edge("literature", "kg_builder")
     g.add_edge("clinical_trials", "kg_builder")
     g.add_edge("patent", "kg_builder")
@@ -88,6 +95,9 @@ def build_graph() -> StateGraph:
     g.add_edge("kg_builder", "analyst")
     g.add_edge("analyst", "reporter")
     g.add_edge("reporter", END)
+
+    # ReAct 路径：agent_loop 自闭环结束
+    g.add_edge("agent_loop", END)
 
     return g.compile(checkpointer=_CHECKPOINTER)
 
@@ -149,6 +159,7 @@ _NODE_LABELS = {
     "kg_builder": "抽取实体并写入知识图谱",
     "analyst": "生成竞品分析",
     "reporter": "组装双语报告",
+    "agent_loop": "ReAct 工具循环（自主探索）",
 }
 
 
