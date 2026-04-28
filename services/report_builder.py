@@ -46,7 +46,104 @@ SECTION_LABELS = {
     "china_regulatory": {"zh": "中国监管状态", "en": "China Regulatory Status"},
     "literature_findings": {"zh": "关键文献发现", "en": "Key Literature Findings"},
     "strategic_recommendations": {"zh": "战略建议", "en": "Strategic Recommendations"},
+    "evidence_appendix": {"zh": "证据索引", "en": "Evidence Index"},
 }
+
+
+def _evidence_link(source: str, eid: str) -> str:
+    """把 (source, id) 渲染成可点击 Markdown 链接。"""
+    src = (source or "").lower()
+    eid = (eid or "").strip()
+    if not eid:
+        return ""
+    if src == "pubmed":
+        return f"[PMID:{eid}](https://pubmed.ncbi.nlm.nih.gov/{eid}/)"
+    if src == "trial":
+        return f"[{eid}](https://clinicaltrials.gov/study/{eid})"
+    if src == "patent":
+        # SerpAPI / Google Patents
+        return f"[{eid}](https://patents.google.com/patent/{eid})"
+    if src in {"fda", "nmpa"}:
+        return f"`{src.upper()}:{eid}`"
+    return f"`{src}:{eid}`"
+
+
+def _render_evidence_inline(evidence: list[dict]) -> str:
+    parts = [_evidence_link(ev.get("source", ""), ev.get("id", "")) for ev in evidence or []]
+    parts = [p for p in parts if p]
+    return f"（{', '.join(parts)}）" if parts else ""
+
+
+def _build_evidence_appendix(analysis: dict) -> dict | None:
+    """根据 analyst 输出构造证据索引 section，未 grounding 的条目加 ⚠ 标记。"""
+    if not isinstance(analysis, dict) or not analysis:
+        return None
+
+    keys_zh = {
+        "competitive_landscape": "竞品格局",
+        "key_trends": "关键趋势",
+        "opportunities": "机会",
+        "risks": "风险",
+        "recommendations": "建议",
+    }
+    keys_en = {
+        "competitive_landscape": "Competitive Landscape",
+        "key_trends": "Key Trends",
+        "opportunities": "Opportunities",
+        "risks": "Risks",
+        "recommendations": "Recommendations",
+    }
+
+    def _bullet(text: str, evidence: list, unverified: bool) -> str:
+        marker = "⚠ " if unverified else ""
+        cite = _render_evidence_inline(evidence)
+        return f"- {marker}{text} {cite}".rstrip()
+
+    zh_parts: list[str] = []
+    en_parts: list[str] = []
+
+    def _emit(group_key: str, items: list[dict]) -> None:
+        if not items:
+            return
+        zh_parts.append(f"**{keys_zh[group_key]}**")
+        en_parts.append(f"**{keys_en[group_key]}**")
+        for it in items:
+            if group_key == "competitive_landscape":
+                drug = it.get("drug", "")
+                stage = it.get("stage", "")
+                text_zh = f"{drug}（{stage}）" if stage else drug
+                text_en = f"{drug} ({stage})" if stage else drug
+                ev = it.get("evidence", [])
+                unv = bool(it.get("unverified"))
+                zh_parts.append(_bullet(text_zh, ev, unv))
+                en_parts.append(_bullet(text_en, ev, unv))
+            else:
+                text = it.get("text", "")
+                if not text:
+                    continue
+                ev = it.get("evidence", [])
+                unv = bool(it.get("unverified"))
+                zh_parts.append(_bullet(text, ev, unv))
+                en_parts.append(_bullet(text, ev, unv))
+        zh_parts.append("")
+        en_parts.append("")
+
+    for k in ("competitive_landscape", "key_trends", "opportunities", "risks", "recommendations"):
+        _emit(k, analysis.get(k, []) or [])
+
+    unv_count = analysis.get("unverified_count", 0)
+    if unv_count:
+        zh_parts.insert(0, f"> ⚠ 共 {unv_count} 条结论未匹配到本次检索结果，已标记为未验证。\n")
+        en_parts.insert(0, f"> ⚠ {unv_count} finding(s) could not be grounded in retrieved data and are flagged.\n")
+
+    if not zh_parts:
+        return None
+
+    return {
+        "id": "evidence_appendix",
+        "title": SECTION_LABELS["evidence_appendix"],
+        "content": {"zh": "\n".join(zh_parts).strip(), "en": "\n".join(en_parts).strip()},
+    }
 
 
 def _strip_json_fence(content: str) -> str:
@@ -149,6 +246,18 @@ def _normalize_payload(payload: dict, query: str) -> dict:
     }
 
 
+def _attach_evidence_appendix(payload: dict, analysis: dict) -> dict:
+    """把 evidence_appendix section 追加到 payload，避免和 LLM 生成的内容重叠。"""
+    appendix = _build_evidence_appendix(analysis)
+    if not appendix:
+        return payload
+    sections = payload.get("sections") or []
+    sections = [s for s in sections if s.get("id") != "evidence_appendix"]
+    sections.append(appendix)
+    payload["sections"] = sections
+    return payload
+
+
 async def generate_report_payload(data: dict) -> dict:
     query = data.get("query", "the queried drug/target")
     context = _build_report_context(data)
@@ -164,7 +273,8 @@ async def generate_report_payload(data: dict) -> dict:
             "title": {"zh": f"{query} 竞品分析报告", "en": f"{query} Competitive Intelligence Report"},
             "sections": [],
         }
-    return _normalize_payload(payload, query)
+    payload = _normalize_payload(payload, query)
+    return _attach_evidence_appendix(payload, data.get("analysis") or {})
 
 
 def generate_report_payload_sync(data: dict) -> dict:
@@ -182,7 +292,8 @@ def generate_report_payload_sync(data: dict) -> dict:
             "title": {"zh": f"{query} 竞品分析报告", "en": f"{query} Competitive Intelligence Report"},
             "sections": [],
         }
-    return _normalize_payload(payload, query)
+    payload = _normalize_payload(payload, query)
+    return _attach_evidence_appendix(payload, data.get("analysis") or {})
 
 
 def render_report_markdown(payload: dict, language: str = "zh") -> str:
