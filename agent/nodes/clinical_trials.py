@@ -1,13 +1,15 @@
 """Clinical trials node - searches ClinicalTrials.gov."""
 
+from agent.nodes._base import node_safe
 from agent.state import AgentState
 from services.cache import get as cache_get, put as cache_put
 from services.query_mapper import map_query_async
 from tools import clinicaltrials
 
 
+@node_safe("clinical_trials", defaults={"clinical_trials": []})
 async def run(state: AgentState) -> dict:
-    """Search ClinicalTrials.gov for trials related to the mapped query."""
+    """检索 ClinicalTrials.gov，按映射后的药物 / 靶点 / 原始 query 三层 fallback。"""
     query = state["query"]
     query_type = state.get("query_type", "")
     mapped = await map_query_async(query, query_type=query_type)
@@ -20,37 +22,28 @@ async def run(state: AgentState) -> dict:
     if cached is not None:
         return {"clinical_trials": cached}
 
-    all_trials = []
-    seen_nct = set()
+    all_trials: list[dict] = []
+    seen_nct: set[str] = set()
 
-    try:
-        for drug in drug_names:
-            trials = await clinicaltrials.search_studies(query=drug)
-            for t in trials:
-                if t["nct_id"] not in seen_nct:
-                    seen_nct.add(t["nct_id"])
-                    all_trials.append(t)
+    def _merge(trials: list[dict]) -> None:
+        for t in trials:
+            nct = t.get("nct_id")
+            if nct and nct not in seen_nct:
+                seen_nct.add(nct)
+                all_trials.append(t)
 
-        if not all_trials and targets:
-            target_query = " OR ".join(targets)
-            trials = await clinicaltrials.search_studies(query=target_query)
-            for t in trials:
-                if t["nct_id"] not in seen_nct:
-                    seen_nct.add(t["nct_id"])
-                    all_trials.append(t)
+    for drug in drug_names:
+        _merge(await clinicaltrials.search_studies(query=drug))
 
-        if not all_trials and search_query:
-            trials = await clinicaltrials.search_studies(query=search_query)
-            for t in trials:
-                if t["nct_id"] not in seen_nct:
-                    seen_nct.add(t["nct_id"])
-                    all_trials.append(t)
+    if not all_trials and targets:
+        _merge(await clinicaltrials.search_studies(query=" OR ".join(targets)))
 
-        cache_put("trials", cache_key, all_trials)
-        return {
-            "clinical_trials": all_trials,
-            "drug_names": drug_names or state.get("drug_names", []),
-            "targets": targets or state.get("targets", []),
-        }
-    except Exception as e:
-        return {"clinical_trials": [], "errors": [f"ClinicalTrials.gov error: {str(e)}"]}
+    if not all_trials and search_query:
+        _merge(await clinicaltrials.search_studies(query=search_query))
+
+    cache_put("trials", cache_key, all_trials)
+    return {
+        "clinical_trials": all_trials,
+        "drug_names": drug_names or state.get("drug_names", []),
+        "targets": targets or state.get("targets", []),
+    }

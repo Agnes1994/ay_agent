@@ -2,10 +2,12 @@
 
 import asyncio
 
+from agent.nodes._base import node_safe
 from agent.state import AgentState
 from services import entity_extraction, knowledge_graph as kg
 
 
+@node_safe("kg_builder", defaults={"entities": [], "relations": []})
 async def run(state: AgentState) -> dict:
     """Extract entities from search results and build the knowledge graph."""
     entities = []

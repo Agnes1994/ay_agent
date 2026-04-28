@@ -1,5 +1,6 @@
 """Agent state definition for LangGraph."""
 
+from operator import add
 from typing import Annotated, Literal, TypedDict
 
 from langgraph.graph.message import add_messages
@@ -41,4 +42,5 @@ class AgentState(TypedDict):
     force_intent: str  # If set, router uses this instead of LLM-determined intent
     force_refresh: bool  # If True, skip node-level caches
     query_type: str  # "", "drug", "target", "biomarker", "disease" — user-provided type hint
-    errors: list[str]
+    # 多个并行节点都可能写入 errors，用 add reducer 累加而不是覆盖
+    errors: Annotated[list[str], add]

@@ -2,11 +2,13 @@
 
 import json
 
+from agent.nodes._base import node_safe
 from agent.prompts.analyst import ANALYST_SYSTEM_PROMPT
 from agent.state import AgentState
 from services.llm import generate_text
 
 
+@node_safe("analyst", defaults={"analysis": {}})
 async def run(state: AgentState) -> dict:
     """Analyze aggregated data and generate competitive insights."""
     # Build context from all data sources

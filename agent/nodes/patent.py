@@ -1,15 +1,16 @@
 """Patent search node."""
 
+from agent.nodes._base import node_safe
 from agent.state import AgentState
-from tools import patents
 from services.cache import get as cache_get, put as cache_put
+from tools import patents
 
 
+@node_safe("patent", defaults={"patent_results": []})
 async def run(state: AgentState) -> dict:
-    """Search for relevant patents."""
+    """检索专利，按药物 / 靶点 / 原始 query 多渠道并去重。"""
     query = state["query"]
     drug_names = state.get("drug_names", [])
-
     targets = state.get("targets", [])
 
     cache_key = f"{query}|{'|'.join(sorted(drug_names + targets))}"
@@ -17,28 +18,20 @@ async def run(state: AgentState) -> dict:
     if cached is not None:
         return {"patent_results": cached}
 
-    all_patents = []
-    seen = set()
+    all_patents: list[dict] = []
+    seen: set[str] = set()
 
-    try:
-        for drug in drug_names:
-            results = await patents.search(drug)
-            for p in results:
-                pid = p.get("patent_id", "")
-                if pid and pid not in seen:
-                    seen.add(pid)
-                    all_patents.append(p)
+    async def _collect(term: str) -> None:
+        for p in await patents.search(term):
+            pid = p.get("patent_id", "")
+            if pid and pid not in seen:
+                seen.add(pid)
+                all_patents.append(p)
 
-        # Also search by raw query and each target to catch class-level patents
-        for q in ([query] + targets):
-            results = await patents.search(q)
-            for p in results:
-                pid = p.get("patent_id", "")
-                if pid and pid not in seen:
-                    seen.add(pid)
-                    all_patents.append(p)
+    for drug in drug_names:
+        await _collect(drug)
+    for term in [query, *targets]:
+        await _collect(term)
 
-        cache_put("patents", cache_key, all_patents)
-        return {"patent_results": all_patents}
-    except Exception as e:
-        return {"patent_results": [], "errors": [f"Patent search error: {str(e)}"]}
+    cache_put("patents", cache_key, all_patents)
+    return {"patent_results": all_patents}

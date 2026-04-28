@@ -14,7 +14,8 @@
       "Bash(ls c:/Project/ay_agent/data/cache/patents_*.json c:/Project/ay_agent/data/cache/regulatory_*.json c:/Project/ay_agent/data/cache/nmpa_*.json c:/Project/ay_agent/data/cache/agent_full_*.json)",
       "Bash(curl -s \"https://clinicaltrials.gov/api/v2/studies?query.term=semaglutide&pageSize=2&format=json\" -w \"\\\\nHTTP_STATUS:%{http_code}\")",
       "Bash(python -c \"from agent.graph import run_agent, build_graph, _CHECKPOINTER; print\\('OK'\\)\")",
-      "Bash(git commit -m ' *)"
+      "Bash(git commit -m ' *)",
+      "Bash(python -c \"import tenacity; print\\(tenacity.__version__\\)\")"
     ],
     "additionalDirectories": [
       "c:\\Project\\ay_agent\\data\\cache"
