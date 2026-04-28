@@ -34,7 +34,11 @@ class AgentState(TypedDict):
     # Analysis & output
     analysis: dict
     report_markdown: str
+    report_payload: dict
     report_charts: list[dict]
 
     # Control
+    force_intent: str  # If set, router uses this instead of LLM-determined intent
+    force_refresh: bool  # If True, skip node-level caches
+    query_type: str  # "", "drug", "target", "biomarker", "disease" — user-provided type hint
     errors: list[str]

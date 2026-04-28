@@ -23,8 +23,12 @@ def run_async(coro):
 
     thread = threading.Thread(target=_run)
     thread.start()
-    thread.join(timeout=120)
+    thread.join(timeout=300)
 
+    if thread.is_alive():
+        raise TimeoutError("Agent timed out after 300 seconds")
     if exception[0]:
         raise exception[0]
+    if result[0] is None:
+        raise RuntimeError("Agent returned no result")
     return result[0]

@@ -2,9 +2,7 @@
 
 import json
 
-import anthropic
-
-from config.settings import settings
+from services.llm import generate_text
 
 EXTRACTION_PROMPT = """You are a biomedical entity extraction system. From the given text, extract entities and relationships relevant to drug discovery and competitive analysis.
 
@@ -47,22 +45,16 @@ async def extract_entities(text: str, context: str = "") -> dict:
     Returns:
         {"entities": [...], "relations": [...]}
     """
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
-
     user_message = f"Extract entities and relationships from the following biomedical text."
     if context:
         user_message += f"\nContext: {context}"
     user_message += f"\n\nText:\n{text}"
 
-    response = await client.messages.create(
-        model=settings.claude_model,
+    content = await generate_text(
         max_tokens=2000,
         system=EXTRACTION_PROMPT,
-        messages=[{"role": "user", "content": user_message}],
+        user=user_message,
     )
-
-    # Parse the response
-    content = response.content[0].text
 
     # Extract JSON from response (handle markdown code blocks)
     if "```json" in content:

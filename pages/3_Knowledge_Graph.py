@@ -6,10 +6,12 @@ from pathlib import Path
 import streamlit as st
 import streamlit.components.v1 as components
 
+from services.i18n import t
+
 st.set_page_config(page_title="Knowledge Graph", page_icon="\U0001f9ec", layout="wide")
 
-st.title("\U0001f9ec Biomedical Knowledge Graph")
-st.caption("Interactive visualization of drug-target-disease relationships")
+st.title(f"\U0001f9ec {t('kg_title')}")
+st.caption(t("kg_caption"))
 
 # Color scheme for node types
 NODE_COLORS = {
@@ -22,13 +24,27 @@ NODE_COLORS = {
     "Publication": "#00bcd4",
 }
 
+TYPE_LABELS = {
+    "Drug": "type_drug",
+    "Target": "type_target",
+    "Disease": "type_disease",
+    "Company": "type_company",
+    "ClinicalTrial": "type_clinical_trial",
+    "Patent": "type_patent",
+    "Publication": "type_publication",
+}
+
+
+def _label_type(node_type: str) -> str:
+    key = TYPE_LABELS.get(node_type)
+    return t(key) if key else node_type
+
 
 def build_graph_from_seed() -> dict:
     """Build graph data from seed files."""
     nodes = {}
     edges = []
 
-    # Load drugs
     drugs_path = Path("data/seed/glp1_drugs.json")
     if drugs_path.exists():
         with open(drugs_path, "r", encoding="utf-8") as f:
@@ -38,25 +54,21 @@ def build_graph_from_seed() -> dict:
             name = drug["generic_name"]
             nodes[name] = {"name": name, "type": "Drug", "size": 30}
 
-            # Company
             company = drug["company"]
             if company not in nodes:
                 nodes[company] = {"name": company, "type": "Company", "size": 25}
             edges.append({"source": name, "target": company, "relation": "DEVELOPED_BY"})
 
-            # Targets
             for target in drug.get("targets", []):
                 if target not in nodes:
                     nodes[target] = {"name": target, "type": "Target", "size": 28}
                 edges.append({"source": name, "target": target, "relation": "TARGETS"})
 
-            # Indications
             for indication in drug.get("indications", []):
                 if indication not in nodes:
                     nodes[indication] = {"name": indication, "type": "Disease", "size": 22}
                 edges.append({"source": name, "target": indication, "relation": "TREATS"})
 
-    # Load targets with disease associations
     targets_path = Path("data/seed/glp1_targets.json")
     if targets_path.exists():
         with open(targets_path, "r", encoding="utf-8") as f:
@@ -76,12 +88,63 @@ def build_graph_from_seed() -> dict:
     return {"nodes": list(nodes.values()), "edges": edges}
 
 
+def build_graph_from_agent(agent_data: dict) -> dict:
+    """Build graph data from agent extraction results."""
+    nodes = {}
+    edges = []
+
+    # From extracted entities
+    for entity in agent_data.get("entities", []):
+        name = entity.get("name", "")
+        etype = entity.get("type", "Unknown")
+        if name and name not in nodes:
+            size = {"Drug": 30, "Target": 28, "Company": 25, "Disease": 22}.get(etype, 20)
+            nodes[name] = {"name": name, "type": etype, "size": size}
+
+    # From extracted relations
+    for rel in agent_data.get("relations", []):
+        src = rel.get("source", "")
+        tgt = rel.get("target", "")
+        rtype = rel.get("relation_type", "RELATED")
+        if src and tgt:
+            if src not in nodes:
+                nodes[src] = {"name": src, "type": "Drug", "size": 20}
+            if tgt not in nodes:
+                nodes[tgt] = {"name": tgt, "type": "Target", "size": 20}
+            edges.append({"source": src, "target": tgt, "relation": rtype})
+
+    # From drug_names and targets
+    for drug in agent_data.get("drug_names", []):
+        if drug not in nodes:
+            nodes[drug] = {"name": drug, "type": "Drug", "size": 30}
+        for target in agent_data.get("targets", []):
+            if target not in nodes:
+                nodes[target] = {"name": target, "type": "Target", "size": 28}
+            edges.append({"source": drug, "target": target, "relation": "TARGETS"})
+
+    # From clinical trials
+    for trial in agent_data.get("clinical_trials", [])[:20]:
+        nct = trial.get("nct_id", "")
+        sponsor = trial.get("sponsor", "")
+        if nct:
+            nodes[nct] = {"name": nct, "type": "ClinicalTrial", "size": 18}
+            if sponsor and sponsor not in nodes:
+                nodes[sponsor] = {"name": sponsor, "type": "Company", "size": 25}
+            if sponsor:
+                edges.append({"source": nct, "target": sponsor, "relation": "SPONSORED_BY"})
+            # Link trial to drugs
+            for drug in agent_data.get("drug_names", []):
+                if drug in nodes:
+                    edges.append({"source": drug, "target": nct, "relation": "TESTED_IN"})
+
+    return {"nodes": list(nodes.values()), "edges": edges}
+
+
 def render_pyvis_graph(graph_data: dict, height: int = 600) -> str:
     """Render an interactive graph using pyvis-style HTML."""
     nodes = graph_data["nodes"]
     edges = graph_data["edges"]
 
-    # Build vis.js compatible data
     vis_nodes = []
     for node in nodes:
         color = NODE_COLORS.get(node["type"], "#999")
@@ -138,48 +201,66 @@ def render_pyvis_graph(graph_data: dict, height: int = 600) -> str:
     return html
 
 
-# Build and display graph
-graph_data = build_graph_from_seed()
+# --- Choose data source ---
+agent_data = st.session_state.get("agent_data", {})
+has_searched = bool(agent_data)
+
+if has_searched:
+    st.info(t("showing_kg_for", query=agent_data.get("query", "")))
+    graph_data = build_graph_from_agent(agent_data)
+    if not graph_data["nodes"]:
+        st.warning(t("no_entities_for", query=agent_data.get("query", "")))
+        graph_data = {"nodes": [], "edges": []}
+else:
+    graph_data = build_graph_from_seed()
+    st.caption(t("seed_graph_caption"))
 
 # Stats
 col1, col2, col3 = st.columns(3)
 node_types = {}
 for n in graph_data["nodes"]:
-    t = n["type"]
-    node_types[t] = node_types.get(t, 0) + 1
+    node_type = n["type"]
+    node_types[node_type] = node_types.get(node_type, 0) + 1
 
 with col1:
-    st.metric("Total Nodes", len(graph_data["nodes"]))
+    st.metric(t("total_nodes"), len(graph_data["nodes"]))
 with col2:
-    st.metric("Total Edges", len(graph_data["edges"]))
+    st.metric(t("total_edges"), len(graph_data["edges"]))
 with col3:
-    st.metric("Node Types", len(node_types))
+    st.metric(t("node_types"), len(node_types))
 
 # Legend
-st.markdown("### Node Types")
-legend_cols = st.columns(len(NODE_COLORS))
-for i, (label, color) in enumerate(NODE_COLORS.items()):
-    count = node_types.get(label, 0)
-    with legend_cols[i]:
-        st.markdown(f'<span style="color:{color}; font-size:1.2rem;">\u25cf</span> **{label}** ({count})', unsafe_allow_html=True)
+st.markdown(f"### {t('node_types_header')}")
+active_types = {k: v for k, v in NODE_COLORS.items() if node_types.get(k, 0) > 0}
+if active_types:
+    legend_cols = st.columns(len(active_types))
+    for i, (label, color) in enumerate(active_types.items()):
+        count = node_types.get(label, 0)
+        with legend_cols[i]:
+            st.markdown(f'<span style="color:{color}; font-size:1.2rem;">\u25cf</span> **{_label_type(label)}** ({count})', unsafe_allow_html=True)
 
 # Render graph
-st.markdown("### Interactive Graph")
-html = render_pyvis_graph(graph_data, height=650)
-components.html(html, height=670, scrolling=False)
+if graph_data["nodes"]:
+    st.markdown(f"### {t('interactive_graph')}")
+    html = render_pyvis_graph(graph_data, height=650)
+    components.html(html, height=670, scrolling=False)
+else:
+    st.warning(t("no_graph"))
 
 # Node details
 st.divider()
-st.subheader("\U0001f50d Explore Entities")
+st.subheader(f"\U0001f50d {t('explore_entities')}")
 
-entity_type_filter = st.selectbox("Filter by type", ["All"] + list(NODE_COLORS.keys()))
+all_label = t("all")
+type_options = [all_label] + [_label_type(node_type) for node_type in active_types.keys()] if active_types else [all_label]
+entity_type_filter = st.selectbox(t("filter_type"), type_options)
 filtered_nodes = graph_data["nodes"]
-if entity_type_filter != "All":
-    filtered_nodes = [n for n in graph_data["nodes"] if n["type"] == entity_type_filter]
+if entity_type_filter != all_label:
+    filtered_nodes = [n for n in graph_data["nodes"] if _label_type(n["type"]) == entity_type_filter]
 
 for node in filtered_nodes:
     related_edges = [e for e in graph_data["edges"] if e["source"] == node["name"] or e["target"] == node["name"]]
-    with st.expander(f"{node['type']}: **{node['name']}** ({len(related_edges)} connections)"):
+    with st.expander(f"{_label_type(node['type'])}: **{node['name']}** ({t('connections_count', n=len(related_edges))})"):
         for edge in related_edges:
             if edge["source"] == node["name"]:
                 st.markdown(f"  \u2192 {edge['relation']} \u2192 **{edge['target']}**")
@@ -188,25 +269,25 @@ for node in filtered_nodes:
 
 # Try Neo4j
 st.divider()
-st.subheader("\U0001f5c4\ufe0f Neo4j Knowledge Graph")
+st.subheader(f"\U0001f5c4\ufe0f {t('neo4j_title')}")
 
 col_a, col_b = st.columns(2)
 with col_a:
-    if st.button("\U0001f504 Load Seed Data into Neo4j"):
+    if st.button(f"\U0001f504 {t('load_seed')}"):
         try:
             from services import knowledge_graph as kg
             kg.init_schema()
             kg.load_seed_data()
-            st.success("Seed data loaded into Neo4j!")
+            st.success(t("seed_loaded"))
         except Exception as e:
-            st.warning(f"Neo4j not available: {e}")
-            st.info("The visualization above uses local seed data and works without Neo4j.")
+            st.warning(t("neo4j_unavailable", e=e))
+            st.info(t("seed_visualization_note"))
 
 with col_b:
-    if st.button("\U0001f4ca Show Neo4j Stats"):
+    if st.button(f"\U0001f4ca {t('show_neo4j_stats')}"):
         try:
             from services import knowledge_graph as kg
             stats = kg.get_graph_stats()
             st.json(stats)
         except Exception as e:
-            st.warning(f"Neo4j not available: {e}")
+            st.warning(t("neo4j_unavailable", e=e))

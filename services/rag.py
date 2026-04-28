@@ -1,10 +1,8 @@
 """Hybrid RAG pipeline: Vector (ChromaDB) + Knowledge Graph (Neo4j) retrieval."""
 
-import anthropic
-
-from config.settings import settings
 from services import vectorstore
 from services import knowledge_graph as kg
+from services.llm import generate_text
 
 RAG_SYSTEM_PROMPT = """You are a biomedical research assistant specializing in drug development and competitive intelligence, with deep expertise in the GLP-1 receptor agonist landscape.
 
@@ -66,20 +64,11 @@ async def query(
     # 3. Generate answer with Claude
     context = "\n".join(context_parts) if context_parts else "No relevant context found in the knowledge base."
 
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
-    response = await client.messages.create(
-        model=settings.claude_model,
+    answer = await generate_text(
         max_tokens=3000,
         system=RAG_SYSTEM_PROMPT,
-        messages=[
-            {
-                "role": "user",
-                "content": f"## Context\n{context}\n\n## Question\n{question}",
-            }
-        ],
+        user=f"## Context\n{context}\n\n## Question\n{question}",
     )
-
-    answer = response.content[0].text
 
     return {
         "answer": answer,

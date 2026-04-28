@@ -2,11 +2,9 @@
 
 import json
 
-import anthropic
-
 from agent.prompts.analyst import ANALYST_SYSTEM_PROMPT
 from agent.state import AgentState
-from config.settings import settings
+from services.llm import generate_text
 
 
 async def run(state: AgentState) -> dict:
@@ -14,20 +12,11 @@ async def run(state: AgentState) -> dict:
     # Build context from all data sources
     context = _build_context(state)
 
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
-    response = await client.messages.create(
-        model=settings.claude_model,
+    content = await generate_text(
         max_tokens=3000,
         system=ANALYST_SYSTEM_PROMPT,
-        messages=[
-            {
-                "role": "user",
-                "content": f"Analyze the following GLP-1 competitive data:\n\n{context}",
-            }
-        ],
+        user=f"Analyze the following competitive data for: {state.get('query', 'the queried drug/target')}:\n\n{context}",
     )
-
-    content = response.content[0].text
 
     # Parse JSON
     if "```json" in content:

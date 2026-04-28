@@ -1,5 +1,7 @@
 """Knowledge Graph builder node - extracts entities and writes to Neo4j."""
 
+import asyncio
+
 from agent.state import AgentState
 from services import entity_extraction, knowledge_graph as kg
 
@@ -9,46 +11,40 @@ async def run(state: AgentState) -> dict:
     entities = []
     relations = []
 
-    # Extract from PubMed results
+    # Extract from PubMed results (with timeout)
     pubmed_results = state.get("pubmed_results", [])
     if pubmed_results:
         try:
-            lit_extraction = await entity_extraction.extract_from_pubmed_results(pubmed_results)
+            lit_extraction = await asyncio.wait_for(
+                entity_extraction.extract_from_pubmed_results(pubmed_results),
+                timeout=30,
+            )
             entities.extend(lit_extraction.get("entities", []))
             relations.extend(lit_extraction.get("relations", []))
         except Exception:
             pass
 
-    # Extract from clinical trials
+    # Extract from clinical trials (with timeout)
     trials = state.get("clinical_trials", [])
     if trials:
         try:
-            trial_extraction = await entity_extraction.extract_from_clinical_trials(trials)
+            trial_extraction = await asyncio.wait_for(
+                entity_extraction.extract_from_clinical_trials(trials),
+                timeout=30,
+            )
             entities.extend(trial_extraction.get("entities", []))
             relations.extend(trial_extraction.get("relations", []))
         except Exception:
             pass
 
-    # Write to Neo4j
+    # Write to Neo4j (non-blocking)
     try:
         for entity in entities:
             _upsert_entity(entity)
         for rel in relations:
             _upsert_relation(rel)
     except Exception:
-        pass  # Neo4j may not be available in all environments
-
-    # Also add publications to the graph
-    for article in pubmed_results[:20]:
-        try:
-            kg.upsert_publication({
-                "pmid": article.get("pmid", ""),
-                "title": article.get("title", ""),
-                "journal": article.get("journal", ""),
-                "date": article.get("date", ""),
-            })
-        except Exception:
-            pass
+        pass
 
     return {"entities": entities, "relations": relations}
 

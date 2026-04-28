@@ -1,5 +1,12 @@
 """LangGraph StateGraph - the core agent orchestration."""
 
+from __future__ import annotations
+
+import logging
+import uuid
+from typing import Any
+
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from agent.nodes import (
@@ -13,6 +20,13 @@ from agent.nodes import (
     router,
 )
 from agent.state import AgentState
+
+logger = logging.getLogger(__name__)
+
+# 进程内 checkpoint，按 thread_id 维护多轮会话状态。
+# 后续可升级为 AsyncSqliteSaver(data/checkpoints.sqlite) 获得跨重启持久化，
+# 需要 `pip install aiosqlite` 并修改下方 _build_checkpointer。
+_CHECKPOINTER = MemorySaver()
 
 
 def route_by_intent(state: AgentState) -> list[str]:
@@ -75,20 +89,22 @@ def build_graph() -> StateGraph:
     g.add_edge("analyst", "reporter")
     g.add_edge("reporter", END)
 
-    return g.compile()
+    return g.compile(checkpointer=_CHECKPOINTER)
 
 
 # Compiled graph instance
 graph = build_graph()
 
 
-async def run_agent(query: str) -> AgentState:
-    """Run the agent with a user query."""
-    initial_state: AgentState = {
+def _initial_state(query: str, force_intent: str, force_refresh: bool, query_type: str) -> AgentState:
+    return {
         "query": query,
         "drug_names": [],
         "targets": [],
         "intent": "chat",
+        "force_intent": force_intent,
+        "force_refresh": force_refresh,
+        "query_type": query_type,
         "messages": [],
         "pubmed_results": [],
         "clinical_trials": [],
@@ -99,9 +115,25 @@ async def run_agent(query: str) -> AgentState:
         "relations": [],
         "analysis": {},
         "report_markdown": "",
+        "report_payload": {},
         "report_charts": [],
         "errors": [],
     }
 
-    result = await graph.ainvoke(initial_state)
+
+def _config(thread_id: str | None) -> dict[str, Any]:
+    tid = thread_id or f"oneshot-{uuid.uuid4().hex[:12]}"
+    return {"configurable": {"thread_id": tid}}
+
+
+async def run_agent(
+    query: str,
+    force_intent: str = "",
+    force_refresh: bool = False,
+    query_type: str = "",
+    thread_id: str | None = None,
+) -> AgentState:
+    """运行 agent 一轮。传入 thread_id 可在同一会话内继承上次的状态。"""
+    state = _initial_state(query, force_intent, force_refresh, query_type)
+    result = await graph.ainvoke(state, config=_config(thread_id))
     return result

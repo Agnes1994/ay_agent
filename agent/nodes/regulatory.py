@@ -21,7 +21,7 @@ async def run(state: AgentState) -> dict:
                     drug_names.append(d)
 
     cache_key = f"regulatory|{'|'.join(sorted(drug_names + targets))}"
-    cached = cache_get("regulatory", cache_key)
+    cached = None if state.get("force_refresh") else cache_get("regulatory", cache_key)
     if cached is not None:
         return cached
 
@@ -41,9 +41,6 @@ async def run(state: AgentState) -> dict:
             all_nmpa.extend(nmpa_results)
         except Exception as e:
             errors.append(f"NMPA error for {drug}: {str(e)}")
-
-    if not all_nmpa:
-        all_nmpa = await nmpa.get_all()
 
     result = {"fda_approvals": all_fda, "nmpa_approvals": all_nmpa}
     if errors:

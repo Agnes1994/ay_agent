@@ -1,47 +1,25 @@
 """Router node - parses user intent and extracts drug names."""
 
-import json
+from langchain_core.messages import HumanMessage
 
-import anthropic
-
-from agent.prompts.router import ROUTER_SYSTEM_PROMPT
 from agent.state import AgentState
-from config.settings import settings
-from services.target_kb import extract_targets_from_text
+from services.query_mapper import map_query_async
 
 
 async def run(state: AgentState) -> dict:
-    """Parse the user query to determine intent and drug names."""
-    query = state["query"]
+    """解析用户 query，推断 intent / 药物 / 靶点，并把原始 query 入 messages。"""
+    raw_query = state["query"]
+    query_type = state.get("query_type", "")
+    parsed = await map_query_async(raw_query, query_type=query_type)
 
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
-    response = await client.messages.create(
-        model=settings.claude_model,
-        max_tokens=500,
-        system=ROUTER_SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": query}],
-    )
-
-    content = response.content[0].text
-
-    # Parse JSON
-    if "```json" in content:
-        content = content.split("```json")[1].split("```")[0]
-    elif "```" in content:
-        content = content.split("```")[1].split("```")[0]
-
-    try:
-        parsed = json.loads(content.strip())
-    except json.JSONDecodeError:
-        parsed = {"intent": "chat", "drug_names": [], "search_query": query}
-
-    drug_names = parsed.get("drug_names", [])
-    llm_targets = parsed.get("targets", [])
-    targets = extract_targets_from_text(drug_names, llm_targets)
+    # force_intent 优先，否则用 LLM 推断的 intent
+    intent = state.get("force_intent", "") or parsed.get("intent", "chat")
 
     return {
-        "intent": parsed.get("intent", "chat"),
-        "drug_names": drug_names,
-        "targets": targets,
-        "query": parsed.get("search_query", query),
+        "intent": intent,
+        "drug_names": parsed.get("drug_names", []),
+        "targets": parsed.get("targets", []),
+        "query": parsed.get("search_query", raw_query),
+        "query_type": query_type,
+        "messages": [HumanMessage(content=raw_query)],
     }

@@ -32,8 +32,4 @@ async def search(query: str, max_results: int = 10) -> list[dict]:
         if any(term in searchable for term in query_lower.split()):
             results.append(item)
 
-    if results:
-        return results[:max_results]
-
-    # Fallback: return all seed data
-    return data[:max_results]
+    return results[:max_results]

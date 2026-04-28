@@ -2,24 +2,27 @@
 
 import streamlit as st
 
+from services.i18n import t
+
 st.set_page_config(page_title="Literature Search", page_icon="\U0001f4da", layout="wide")
 
-st.title("\U0001f4da Literature Search & RAG Q&A")
-st.caption("Search PubMed and ask questions with AI-powered retrieval-augmented generation")
+st.title(f"\U0001f4da {t('literature_title')}")
+st.caption(t("literature_caption"))
 
 # Search section
 col1, col2 = st.columns([3, 1])
 with col1:
+    global_q = st.session_state.get("global_query", "")
     search_query = st.text_input(
-        "Search query",
-        value="GLP-1 receptor agonist clinical trial",
-        placeholder="Enter drug name, mechanism, or research topic...",
+        t("search_query"),
+        value=global_q if global_q else "",
+        placeholder=t("search_query_placeholder"),
     )
 with col2:
-    max_results = st.number_input("Max results", min_value=5, max_value=50, value=10)
+    max_results = st.number_input(t("max_results"), min_value=5, max_value=50, value=10)
 
-if st.button("\U0001f50d Search PubMed", type="primary"):
-    with st.spinner("Searching PubMed..."):
+if st.button(f"\U0001f50d {t('search_pubmed')}", type="primary"):
+    with st.spinner(t("searching_pubmed")):
         try:
             from tools import pubmed
             from tools.async_helper import run_async
@@ -28,24 +31,30 @@ if st.button("\U0001f50d Search PubMed", type="primary"):
 
             if articles:
                 st.session_state["literature_results"] = articles
-                st.success(f"Found {len(articles)} articles")
+                st.success(t("found_articles", n=len(articles)))
             else:
-                st.warning("No articles found. Try a different query.")
+                st.warning(t("no_articles"))
         except Exception as e:
-            st.error(f"Search failed: {e}")
+            st.error(t("search_failed", e=e))
 
-# Display results
+# Display results: prefer page-local search, then agent data
 articles = st.session_state.get("literature_results", [])
+agent_data = st.session_state.get("agent_data", {})
+if not articles and agent_data.get("pubmed_results"):
+    articles = agent_data["pubmed_results"]
+    st.info(t("showing_global_results", n=len(articles), query=agent_data.get("query", "")))
+elif not articles and agent_data:
+    st.info(t("no_literature_for", query=agent_data.get("query", "")))
 if articles:
-    st.subheader(f"\U0001f4c4 Results ({len(articles)} articles)")
+    st.subheader(f"\U0001f4c4 {t('results_count', n=len(articles))}")
 
     for i, article in enumerate(articles):
         with st.expander(f"**{article.get('title', 'Untitled')}**", expanded=(i < 3)):
             col_a, col_b = st.columns([3, 1])
             with col_a:
-                st.markdown(f"**Journal**: {article.get('journal', 'N/A')}")
-                st.markdown(f"**Date**: {article.get('date', 'N/A')}")
-                st.markdown(f"**Authors**: {', '.join(article.get('authors', []))}")
+                st.markdown(f"**{t('journal')}**: {article.get('journal', 'N/A')}")
+                st.markdown(f"**{t('date')}**: {article.get('date', 'N/A')}")
+                st.markdown(f"**{t('authors')}**: {', '.join(article.get('authors', []))}")
             with col_b:
                 pmid = article.get("pmid", "")
                 st.markdown(f"**PMID**: [{pmid}]({article.get('url', '')})")
@@ -55,24 +64,24 @@ if articles:
                 st.markdown(article["abstract"][:800] + ("..." if len(article.get("abstract", "")) > 800 else ""))
 
             if article.get("mesh_terms"):
-                st.markdown("**MeSH Terms**: " + ", ".join(article["mesh_terms"][:5]))
+                st.markdown(f"**{t('mesh_terms')}**: " + ", ".join(article["mesh_terms"][:5]))
 
 st.divider()
 
 # RAG Q&A section
-st.subheader("\U0001f916 RAG Q&A")
-st.caption("Ask questions based on indexed literature + knowledge graph")
+st.subheader(f"\U0001f916 {t('rag_qa_title')}")
+st.caption(t("literature_caption"))
 
 rag_question = st.text_input(
-    "Ask a question",
-    placeholder="e.g., What are the cardiovascular benefits of semaglutide?",
+    t("ask_question"),
+    placeholder=t("ask_question_placeholder"),
 )
 
-if st.button("\U0001f4ac Ask", type="primary"):
+if st.button(f"\U0001f4ac {t('ask_button')}", type="primary"):
     if not rag_question:
-        st.warning("Please enter a question.")
+        st.warning(t("enter_question"))
     else:
-        with st.spinner("Querying AI..."):
+        with st.spinner(t("querying_ai")):
             try:
                 # Index current articles first
                 from services import vectorstore
@@ -88,8 +97,7 @@ if st.button("\U0001f4ac Ask", type="primary"):
                         vectorstore.add_documents(docs, metas, ids)
 
                 # Simple RAG: retrieve + answer
-                import anthropic
-                from config.settings import settings
+                from services.llm import generate_text_sync
 
                 context = ""
                 try:
@@ -100,16 +108,14 @@ if st.button("\U0001f4ac Ask", type="primary"):
                 except Exception:
                     pass
 
-                client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-                resp = client.messages.create(
-                    model=settings.claude_model,
+                answer = generate_text_sync(
                     max_tokens=2000,
                     system="You are a biomedical research assistant. Answer based on the provided literature context. Cite PMIDs when possible.",
-                    messages=[{"role": "user", "content": f"Context:\n{context}\n\nQuestion: {rag_question}"}],
+                    user=f"Context:\n{context}\n\nQuestion: {rag_question}",
                 )
 
-                st.markdown("### Answer")
-                st.markdown(resp.content[0].text)
+                st.markdown(f"### {t('answer')}")
+                st.markdown(answer)
 
             except Exception as e:
-                st.error(f"RAG query failed: {e}")
+                st.error(t("rag_failed", e=e))

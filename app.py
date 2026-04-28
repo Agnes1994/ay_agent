@@ -5,6 +5,9 @@ load_dotenv()
 
 import streamlit as st
 
+from services.i18n import t
+from services.llm import get_provider_label
+
 st.set_page_config(
     page_title="Drug Intelligence Agent",
     page_icon="\U0001f48a",
@@ -31,29 +34,185 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# Global search query (shared across pages)
+if "global_query" not in st.session_state:
+    st.session_state.global_query = ""
+if "ui_lang" not in st.session_state:
+    st.session_state.ui_lang = "zh"
+# 会话级 thread_id，用于 LangGraph checkpoint 的多轮上下文
+if "thread_id" not in st.session_state:
+    import uuid as _uuid
+    st.session_state.thread_id = f"st-{_uuid.uuid4().hex[:12]}"
+
 # Sidebar
 with st.sidebar:
-    st.markdown("## \U0001f48a Drug Intelligence")
-    st.caption("AI-powered literature mining & competitive analysis")
+    st.markdown(f"## \U0001f48a {t('sidebar_title')}")
+    st.caption(t("sidebar_caption"))
     st.divider()
-    st.markdown("### \U0001f9e0 Tech Stack")
-    st.caption("Claude AI + LangGraph + Neo4j + ChromaDB")
+    selected_lang = st.radio(
+        t("lang_label"),
+        options=[("zh", t("lang_zh")), ("en", t("lang_en"))],
+        format_func=lambda x: x[1],
+        index=0 if st.session_state.get("ui_lang") == "zh" else 1,
+        horizontal=True,
+    )
+    st.session_state["ui_lang"] = selected_lang[0]
+    st.text_input(
+        t("global_query"),
+        key="global_query",
+        placeholder=t("global_query_placeholder"),
+        help=t("global_query_help"),
+    )
+    QUERY_TYPE_OPTIONS = [
+        (t("query_type_auto"), ""),
+        (t("query_type_drug"), "drug"),
+        (t("query_type_target"), "target"),
+        (t("query_type_biomarker"), "biomarker"),
+        (t("query_type_disease"), "disease"),
+    ]
+    query_type_label = st.selectbox(
+        t("query_type"),
+        [label for label, _ in QUERY_TYPE_OPTIONS],
+        help=t("query_type_help"),
+    )
+    if st.button(t("search_button"), type="primary", use_container_width=True):
+        if st.session_state.global_query.strip():
+            st.session_state["run_search"] = True
+            st.session_state["query_type"] = dict(QUERY_TYPE_OPTIONS)[query_type_label]
+        else:
+            st.warning(t("search_enter_warning"))
+    force_refresh = st.checkbox(t("force_refresh"), value=False, help=t("force_refresh_help"))
+    st.divider()
+    st.markdown(f"### \U0001f9e0 {t('tech_stack')}")
+    st.caption(f"{get_provider_label()} + LangGraph + Neo4j + ChromaDB")
 
 # Main content
-st.markdown('<div class="main-header">Drug Intelligence Agent</div>', unsafe_allow_html=True)
-st.markdown('<div class="sub-header">AI-powered biomedical literature mining & competitive analysis</div>', unsafe_allow_html=True)
+st.markdown(f'<div class="main-header">{t("app_title")}</div>', unsafe_allow_html=True)
+st.markdown(f'<div class="sub-header">{t("main_subheader")}</div>', unsafe_allow_html=True)
 
 # Metrics
 col1, col2, col3, col4, col5 = st.columns(5)
-col1.metric("\U0001f48a Drugs Tracked", "14+")
-col2.metric("\U0001f3af Targets", "4")
-col3.metric("\U0001f4c4 Data Sources", "5")
-col4.metric("\U0001f310 Markets", "US + CN")
-col5.metric("\U0001f916 AI Engine", "Claude")
+col1.metric(f"\U0001f48a {t('metric_drugs_tracked')}", "14+")
+col2.metric(f"\U0001f3af {t('metric_targets_count')}", "4")
+col3.metric(f"\U0001f4c4 {t('metric_data_sources')}", "5")
+col4.metric(f"\U0001f310 {t('metric_markets')}", "US + CN")
+col5.metric(f"\U0001f916 {t('metric_ai_engine')}", get_provider_label())
 
 st.divider()
 
-# Chat interface
+# --- Sidebar Search: with agent-level cache ---
+if st.session_state.pop("run_search", False):
+    query = st.session_state.global_query.strip()
+
+    from services.cache import get as cache_get, put as cache_put
+
+    # Check agent cache first
+    cached_agent = None if force_refresh else cache_get("agent_full", query)
+
+    if cached_agent is not None:
+        st.toast(t("cache_hit_query", query=query))
+        st.session_state["search_result"] = cached_agent["search_result"]
+        st.session_state["agent_data"] = cached_agent["agent_data"]
+        st.rerun()
+    else:
+        with st.spinner(t("search_running", query=query)):
+            try:
+                from agent.graph import run_agent
+                from tools.async_helper import run_async
+
+                qtype = st.session_state.get("query_type", "")
+                # 全量报告路径每次都用独立 thread_id，避免被聊天历史污染上下文
+                import uuid as _uuid
+                report_tid = f"report-{_uuid.uuid4().hex[:12]}"
+                result = run_async(run_agent(
+                    query,
+                    force_intent="full_report",
+                    force_refresh=force_refresh,
+                    query_type=qtype,
+                    thread_id=report_tid,
+                ))
+                answer = result.get("report_markdown", "")
+                if not answer:
+                    analysis = result.get("analysis", {})
+                    answer = analysis.get("summary", t("no_results_generated"))
+
+                search_result = {
+                    "query": query,
+                    "answer": answer,
+                    "intent": result.get("intent", ""),
+                    "drug_names": result.get("drug_names", []),
+                    "targets": result.get("targets", []),
+                    "errors": result.get("errors", []),
+                }
+                agent_data = {
+                    "query": query,
+                    "query_type": result.get("query_type", ""),
+                    "report": answer,
+                    "report_payload": result.get("report_payload", {}),
+                    "pubmed_results": result.get("pubmed_results", []),
+                    "clinical_trials": result.get("clinical_trials", []),
+                    "patent_results": result.get("patent_results", []),
+                    "fda_approvals": result.get("fda_approvals", []),
+                    "nmpa_approvals": result.get("nmpa_approvals", []),
+                    "entities": result.get("entities", []),
+                    "relations": result.get("relations", []),
+                    "drug_names": result.get("drug_names", []),
+                    "targets": result.get("targets", []),
+                }
+
+                st.session_state["search_result"] = search_result
+                st.session_state["agent_data"] = agent_data
+
+                # Save to disk cache
+                cache_put("agent_full", query, {
+                    "search_result": search_result,
+                    "agent_data": agent_data,
+                })
+
+                st.session_state["_needs_rerun"] = True
+            except Exception as e:
+                import traceback
+                error_detail = traceback.format_exc()
+                st.session_state["search_result"] = {
+                    "query": query,
+                    "answer": f"{t('error_prefix')}: {str(e)}\n\n```\n{error_detail}\n```",
+                    "intent": "",
+                    "drug_names": [],
+                    "targets": [],
+                    "errors": [str(e)],
+                }
+
+# Rerun after search completes (outside spinner context)
+if st.session_state.pop("_needs_rerun", False):
+    st.rerun()
+
+# Display last search result (single slot, no duplicates)
+sr = st.session_state.get("search_result")
+if sr:
+    st.subheader(f"{t('search_label')}: {sr['query']}")
+    st.markdown(sr["answer"])
+
+    if sr.get("drug_names") or sr.get("targets") or sr.get("errors"):
+        with st.expander(t("agent_details")):
+            if sr.get("intent"):
+                st.write(f"**{t('intent')}:** {sr['intent']}")
+            if sr.get("drug_names"):
+                st.write(f"**{t('drugs')}:** {', '.join(sr['drug_names'])}")
+            if sr.get("targets"):
+                st.write(f"**{t('targets')}:** {', '.join(sr['targets'])}")
+            for e in sr.get("errors", []):
+                st.warning(e)
+
+    if sr["answer"] and not sr.get("errors"):
+        st.download_button(
+            f"\U0001f4e5 {t('download_report')}",
+            data=sr["answer"],
+            file_name=f"{sr['query']}_report.md",
+            mime="text/markdown",
+        )
+    st.divider()
+
+# --- Chat interface (separate from search) ---
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
@@ -61,7 +220,7 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-prompt = st.chat_input("Ask a question about drugs (e.g. GLP-1 agonists, SGLT2 inhibitors...)")
+prompt = st.chat_input(t("followup"))
 
 if prompt:
     st.session_state.messages.append({"role": "user", "content": prompt})
@@ -69,39 +228,37 @@ if prompt:
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
-        with st.spinner("Agent running..."):
+        with st.spinner(t("agent_running")):
             try:
                 from agent.graph import run_agent
                 from tools.async_helper import run_async
 
-                result = run_async(run_agent(prompt))
+                # 聊天框走会话级 thread_id，让 messages 在多轮间累积
+                result = run_async(run_agent(prompt, thread_id=st.session_state.thread_id))
 
-                # Display report if available, otherwise analysis summary
                 answer = result.get("report_markdown", "")
                 if not answer:
                     analysis = result.get("analysis", {})
-                    answer = analysis.get("summary", "No results generated.")
+                    answer = analysis.get("summary", t("no_results_generated"))
 
                 st.markdown(answer)
                 st.session_state.messages.append({"role": "assistant", "content": answer})
 
-                # Show metadata in expander
                 targets = result.get("targets", [])
                 drug_names = result.get("drug_names", [])
                 intent = result.get("intent", "")
                 errors = result.get("errors", [])
                 if targets or drug_names or errors:
-                    with st.expander("Agent details"):
+                    with st.expander(t("agent_details")):
                         if intent:
-                            st.write(f"**Intent:** {intent}")
+                            st.write(f"**{t('intent')}:** {intent}")
                         if drug_names:
-                            st.write(f"**Drugs:** {', '.join(drug_names)}")
+                            st.write(f"**{t('drugs')}:** {', '.join(drug_names)}")
                         if targets:
-                            st.write(f"**Targets:** {', '.join(targets)}")
-                        if errors:
-                            for e in errors:
-                                st.warning(e)
+                            st.write(f"**{t('targets')}:** {', '.join(targets)}")
+                        for e in errors:
+                            st.warning(e)
             except Exception as e:
-                error_msg = f"Error: {str(e)}"
+                error_msg = f"{t('error_prefix')}: {str(e)}"
                 st.error(error_msg)
                 st.session_state.messages.append({"role": "assistant", "content": error_msg})

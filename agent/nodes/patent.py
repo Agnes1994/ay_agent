@@ -13,7 +13,7 @@ async def run(state: AgentState) -> dict:
     targets = state.get("targets", [])
 
     cache_key = f"{query}|{'|'.join(sorted(drug_names + targets))}"
-    cached = cache_get("patents", cache_key)
+    cached = None if state.get("force_refresh") else cache_get("patents", cache_key)
     if cached is not None:
         return {"patent_results": cached}
 
@@ -29,9 +29,9 @@ async def run(state: AgentState) -> dict:
                     seen.add(pid)
                     all_patents.append(p)
 
-        if not all_patents and targets:
-            target_query = " ".join(targets)
-            results = await patents.search(target_query)
+        # Also search by raw query and each target to catch class-level patents
+        for q in ([query] + targets):
+            results = await patents.search(q)
             for p in results:
                 pid = p.get("patent_id", "")
                 if pid and pid not in seen:
