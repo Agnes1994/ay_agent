@@ -4,6 +4,21 @@
 > 每个任务尽量自包含，按顺序交付，每完成一项请：① 跑通 `streamlit run app.py` 冒烟一次；② 提一个 conventional commit。
 > 优先级：P0 = 决定能不能用；P1 = 决定好不好用；P2 = 决定能不能长期维护。
 
+## 进度概览
+
+- [x] **P0-1** MemorySaver + thread_id + messages 累积 — `7c2b140`
+- [x] **P0-2** `@node_safe` + tenacity 重试 + errors reducer + 错误 banner — `88daf85`
+- [x] **P0-3** 强制 evidence + `generate_json` + grounding 校验 + 证据索引 — `37c07e3`
+- [x] **P0-4** `run_agent_stream` + `iter_async` + Streamlit `st.status` — `cc5a1f9`
+- [x] **P0-5** `tools_spec.py` + `agent_loop.py` ReAct 循环 + `deep_research` intent — `e1ddd99`
+- [ ] P1-1 ~ P1-5（评测集 / 检索质量 / 速率限制 / 可观测性 / KG 固化）
+- [ ] P2-1 ~ P2-3（测试基础设施 / 部署 / 产品层）
+
+> P0 已全部交付。建议用 `streamlit run app.py` 实跑一次端到端，重点验证：
+> 1. 全量搜索的 `st.status` 阶段事件可见；
+> 2. 报告末尾出现"证据索引" section，PubMed / CT.gov / Patents 链接可点；
+> 3. 输入开放对比类 query（如"对比 GLP-1R 和 GIPR 在肥胖适应症的在研药物"）走到 `deep_research` → `agent_loop`。
+
 ---
 
 ## P0-1 引入 LangGraph Checkpointer（会话持久化）
