@@ -115,62 +115,78 @@ if st.session_state.pop("run_search", False):
         st.session_state["agent_data"] = cached_agent["agent_data"]
         st.rerun()
     else:
-        with st.spinner(t("search_running", query=query)):
-            try:
-                from agent.graph import run_agent
-                from tools.async_helper import run_async
+        try:
+            from agent.graph import run_agent_stream
+            from tools.async_helper import iter_async
 
-                qtype = st.session_state.get("query_type", "")
-                # 全量报告路径每次都用独立 thread_id，避免被聊天历史污染上下文
-                import uuid as _uuid
-                report_tid = f"report-{_uuid.uuid4().hex[:12]}"
-                result = run_async(run_agent(
+            qtype = st.session_state.get("query_type", "")
+            # 全量报告路径每次都用独立 thread_id，避免被聊天历史污染上下文
+            import uuid as _uuid
+            report_tid = f"report-{_uuid.uuid4().hex[:12]}"
+
+            result: dict = {}
+            with st.status(t("search_running", query=query), expanded=True) as status:
+                for ev in iter_async(run_agent_stream(
                     query,
                     force_intent="full_report",
                     force_refresh=force_refresh,
                     query_type=qtype,
                     thread_id=report_tid,
-                ))
-                answer = result.get("report_markdown", "")
-                if not answer:
-                    analysis = result.get("analysis", {})
-                    answer = analysis.get("summary", t("no_results_generated"))
+                )):
+                    etype = ev.get("type")
+                    msg = ev.get("msg", "")
+                    if etype == "node_start":
+                        status.write(f"⏳ {msg}")
+                    elif etype == "node_end":
+                        status.write(f"✅ {msg}")
+                    elif etype == "error":
+                        status.write(f"⚠️ {msg}")
+                    elif etype == "final":
+                        result = ev.get("state", {}) or {}
+                if result:
+                    status.update(label=t("search_running", query=query) + " ✓", state="complete")
+                else:
+                    status.update(label=f"⚠️ {query}", state="error")
 
-                search_result = {
-                    "query": query,
-                    "answer": answer,
-                    "intent": result.get("intent", ""),
-                    "drug_names": result.get("drug_names", []),
-                    "targets": result.get("targets", []),
-                    "errors": result.get("errors", []),
-                }
-                agent_data = {
-                    "query": query,
-                    "query_type": result.get("query_type", ""),
-                    "report": answer,
-                    "report_payload": result.get("report_payload", {}),
-                    "pubmed_results": result.get("pubmed_results", []),
-                    "clinical_trials": result.get("clinical_trials", []),
-                    "patent_results": result.get("patent_results", []),
-                    "fda_approvals": result.get("fda_approvals", []),
-                    "nmpa_approvals": result.get("nmpa_approvals", []),
-                    "entities": result.get("entities", []),
-                    "relations": result.get("relations", []),
-                    "drug_names": result.get("drug_names", []),
-                    "targets": result.get("targets", []),
-                }
+            answer = result.get("report_markdown", "")
+            if not answer:
+                analysis = result.get("analysis", {})
+                answer = analysis.get("summary", t("no_results_generated"))
 
-                st.session_state["search_result"] = search_result
-                st.session_state["agent_data"] = agent_data
+            search_result = {
+                "query": query,
+                "answer": answer,
+                "intent": result.get("intent", ""),
+                "drug_names": result.get("drug_names", []),
+                "targets": result.get("targets", []),
+                "errors": result.get("errors", []),
+            }
+            agent_data = {
+                "query": query,
+                "query_type": result.get("query_type", ""),
+                "report": answer,
+                "report_payload": result.get("report_payload", {}),
+                "pubmed_results": result.get("pubmed_results", []),
+                "clinical_trials": result.get("clinical_trials", []),
+                "patent_results": result.get("patent_results", []),
+                "fda_approvals": result.get("fda_approvals", []),
+                "nmpa_approvals": result.get("nmpa_approvals", []),
+                "entities": result.get("entities", []),
+                "relations": result.get("relations", []),
+                "drug_names": result.get("drug_names", []),
+                "targets": result.get("targets", []),
+            }
 
-                # Save to disk cache
-                cache_put("agent_full", query, {
-                    "search_result": search_result,
-                    "agent_data": agent_data,
-                })
+            st.session_state["search_result"] = search_result
+            st.session_state["agent_data"] = agent_data
 
-                st.session_state["_needs_rerun"] = True
-            except Exception as e:
+            cache_put("agent_full", query, {
+                "search_result": search_result,
+                "agent_data": agent_data,
+            })
+
+            st.session_state["_needs_rerun"] = True
+        except Exception as e:
                 import traceback
                 error_detail = traceback.format_exc()
                 st.session_state["search_result"] = {
