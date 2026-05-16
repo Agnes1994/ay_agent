@@ -1,10 +1,17 @@
-"""Unified LLM client supporting Anthropic and OpenAI-compatible APIs."""
+"""Unified LLM client supporting Anthropic and OpenAI-compatible APIs。
+
+附带轻量 token 用量统计：每次调用自动写日志 + 累计到模块级 ``_usage``。
+调用方可以通过 ``get_usage_snapshot()`` 取当前总量，``reset_usage()`` 清零。
+完整的 telemetry（thread-local、Langfuse 上报、Streamlit 侧边栏面板）属于 P1-4 范畴；
+这里先用一个够 demo 用的最小实现，避免破坏现有调用点。
+"""
 
 from __future__ import annotations
 
 import json
 import logging
 import re
+import threading
 from typing import Any
 
 import anthropic
@@ -12,6 +19,103 @@ import anthropic
 from config.settings import settings
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Token 用量统计
+# ---------------------------------------------------------------------------
+
+# 价格表：USD per 1M tokens (input, output)。未知模型按 Sonnet 估算。
+# 数字会随 Anthropic / OpenAI 官方调整而漂移，仅用于 demo 展示量级，不保证精确。
+_PRICE_USD_PER_MTOK: dict[str, tuple[float, float]] = {
+    "claude-opus-4-7": (15.0, 75.0),
+    "claude-sonnet-4-6": (3.0, 15.0),
+    "claude-haiku-4-5": (1.0, 5.0),
+    "claude-haiku-4-5-20251001": (1.0, 5.0),
+    "gpt-4o": (2.50, 10.0),
+    "gpt-4o-mini": (0.15, 0.60),
+}
+_DEFAULT_PRICE = (3.0, 15.0)
+
+_usage_lock = threading.Lock()
+_usage: dict[str, Any] = {
+    "calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0.0,
+    "by_model": {},  # model -> {"calls", "input_tokens", "output_tokens", "cost_usd"}
+}
+
+
+def _price_for(model: str) -> tuple[float, float]:
+    return _PRICE_USD_PER_MTOK.get(model, _DEFAULT_PRICE)
+
+
+def _record_usage(model: str, input_tokens: int, output_tokens: int, label: str = "") -> None:
+    """累加一次调用的 token 用量，并写一条结构化日志。"""
+    if not input_tokens and not output_tokens:
+        return
+    pin, pout = _price_for(model)
+    cost = (input_tokens * pin + output_tokens * pout) / 1_000_000
+
+    with _usage_lock:
+        _usage["calls"] += 1
+        _usage["input_tokens"] += input_tokens
+        _usage["output_tokens"] += output_tokens
+        _usage["cost_usd"] += cost
+        bucket = _usage["by_model"].setdefault(
+            model,
+            {"calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0},
+        )
+        bucket["calls"] += 1
+        bucket["input_tokens"] += input_tokens
+        bucket["output_tokens"] += output_tokens
+        bucket["cost_usd"] += cost
+
+    logger.info(
+        "[llm.usage] model=%s label=%s in=%d out=%d cost=$%.5f | total: calls=%d in=%d out=%d cost=$%.4f",
+        model, label or "-", input_tokens, output_tokens, cost,
+        _usage["calls"], _usage["input_tokens"], _usage["output_tokens"], _usage["cost_usd"],
+    )
+
+
+def _extract_anthropic_usage(response: Any) -> tuple[int, int]:
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return 0, 0
+    return int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
+
+
+def _extract_openai_usage(response: Any) -> tuple[int, int]:
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return 0, 0
+    return int(getattr(usage, "prompt_tokens", 0) or 0), int(getattr(usage, "completion_tokens", 0) or 0)
+
+
+def get_usage_snapshot() -> dict[str, Any]:
+    """返回当前累计的 LLM 用量与成本的深拷贝快照，便于 UI / 日志读取。"""
+    with _usage_lock:
+        return {
+            "calls": _usage["calls"],
+            "input_tokens": _usage["input_tokens"],
+            "output_tokens": _usage["output_tokens"],
+            "cost_usd": round(_usage["cost_usd"], 6),
+            "by_model": {
+                m: {**stats, "cost_usd": round(stats["cost_usd"], 6)}
+                for m, stats in _usage["by_model"].items()
+            },
+        }
+
+
+def reset_usage() -> None:
+    """清零累计用量（典型场景：每个会话 / 每次 run_agent 开始前调用）。"""
+    with _usage_lock:
+        _usage["calls"] = 0
+        _usage["input_tokens"] = 0
+        _usage["output_tokens"] = 0
+        _usage["cost_usd"] = 0.0
+        _usage["by_model"].clear()
 
 
 def get_provider_label() -> str:
@@ -85,8 +189,9 @@ async def generate_text(
     user: str | None = None,
     messages: list[dict[str, Any]] | None = None,
     max_tokens: int = 2000,
+    label: str = "generate_text",
 ) -> str:
-    """Generate text with the configured provider."""
+    """Generate text with the configured provider。``label`` 进日志便于按节点归因。"""
     provider = _normalized_provider()
     model = settings.active_llm_model
     payload = messages or []
@@ -101,6 +206,7 @@ async def generate_text(
             system=system,
             messages=payload,
         )
+        _record_usage(model, *_extract_anthropic_usage(response), label=label)
         return response.content[0].text
 
     client = _get_async_openai_client()
@@ -109,6 +215,7 @@ async def generate_text(
         max_tokens=max_tokens,
         messages=[{"role": "system", "content": system}, *payload],
     )
+    _record_usage(model, *_extract_openai_usage(response), label=label)
     return _extract_openai_text(response)
 
 
@@ -118,8 +225,9 @@ def generate_text_sync(
     user: str | None = None,
     messages: list[dict[str, Any]] | None = None,
     max_tokens: int = 2000,
+    label: str = "generate_text_sync",
 ) -> str:
-    """Synchronous text generation for Streamlit page handlers."""
+    """Synchronous text generation for Streamlit page handlers。"""
     provider = _normalized_provider()
     model = settings.active_llm_model
     payload = messages or []
@@ -134,6 +242,7 @@ def generate_text_sync(
             system=system,
             messages=payload,
         )
+        _record_usage(model, *_extract_anthropic_usage(response), label=label)
         return response.content[0].text
 
     client = _get_openai_client()
@@ -142,6 +251,7 @@ def generate_text_sync(
         max_tokens=max_tokens,
         messages=[{"role": "system", "content": system}, *payload],
     )
+    _record_usage(model, *_extract_openai_usage(response), label=label)
     return _extract_openai_text(response)
 
 
@@ -180,6 +290,7 @@ async def generate_json(
     user: str,
     max_tokens: int = 3000,
     retries: int = 1,
+    label: str = "generate_json",
 ) -> dict | list | None:
     """让 LLM 输出 JSON，失败重试一次再降级返回 None。
 
@@ -202,6 +313,7 @@ async def generate_json(
                     system=system + "\n\nReturn ONLY a valid JSON object. No prose, no code fences.",
                     messages=[{"role": "user", "content": user}],
                 )
+                _record_usage(model, *_extract_anthropic_usage(response), label=f"{label}#{attempt + 1}")
                 text = response.content[0].text
             else:
                 client = _get_async_openai_client()
@@ -214,6 +326,7 @@ async def generate_json(
                     ],
                     response_format={"type": "json_object"},
                 )
+                _record_usage(model, *_extract_openai_usage(response), label=f"{label}#{attempt + 1}")
                 text = _extract_openai_text(response)
 
             parsed = _coerce_json(text)

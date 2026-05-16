@@ -2,6 +2,8 @@
 
 AI 驱动的生物医药文献挖掘与竞品分析平台。
 
+> 面试演示请直接看 [docs/DEMO.md](docs/DEMO.md)：含架构图、JD 对齐矩阵、5 分钟演示脚本、面试常见追问预备答案。
+
 ## Features
 
 - **文献挖掘**：支持 PubMed 检索，以及基于 RAG 的问答与引用生成
@@ -87,6 +89,29 @@ streamlit run app.py
 ```
 
 > 说明：当前依赖中的 `langchain-core` 仍会触发 `pydantic.v1` 兼容层。`Python 3.14+` 下会出现兼容性警告，并可能带来运行时风险。建议使用 `Python 3.12`，次选 `3.13`。
+
+## Quick Start with Docker
+
+提供 `Dockerfile` 与 `docker-compose.yml`，可一条命令同时启动 **Streamlit 应用** 与 **Neo4j 图数据库**，向量库 ChromaDB 走嵌入式模式并通过命名卷持久化。
+
+```bash
+# 1. 准备环境变量（首次）
+cp .env.example .env
+# 编辑 .env，填入 ANTHROPIC_API_KEY 或 OPENAI_API_KEY 等
+
+# 2. 构建并启动整套服务
+docker compose up -d --build
+
+# 3. 访问
+# Streamlit 应用：http://localhost:8501
+# Neo4j Browser：http://localhost:7474  (账号 neo4j / 默认密码见 .env)
+
+# 4. 停止
+docker compose down            # 保留卷
+docker compose down -v         # 同时清空 neo4j-data / app-data
+```
+
+容器内 `NEO4J_URI` 通过 compose 自动覆盖为 `bolt://neo4j:7687`；`.env` 中的 `NEO4J_URI` 仅作用于本机非容器运行。`data/` 目录通过 `app-data` 命名卷持久化，缓存、checkpoint、预训练产物均在重启后保留。
 
 ## Project Structure
 

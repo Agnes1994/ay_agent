@@ -86,6 +86,26 @@ with st.sidebar:
     st.markdown(f"### \U0001f9e0 {t('tech_stack')}")
     st.caption(f"{get_provider_label()} + LangGraph + Neo4j + ChromaDB")
 
+    # 本次会话累计 LLM 用量 / 成本（demo 用，未来接入 P1-4 telemetry）
+    from services.llm import get_usage_snapshot
+    _usage = get_usage_snapshot()
+    if _usage["calls"]:
+        st.divider()
+        st.markdown(f"### \U0001f4b0 {t('usage_header')}")
+        col_a, col_b = st.columns(2)
+        col_a.metric(t("usage_calls"), _usage["calls"])
+        col_a.metric(t("usage_input"), f'{_usage["input_tokens"]:,}')
+        col_b.metric(t("usage_cost"), f'${_usage["cost_usd"]:.4f}')
+        col_b.metric(t("usage_output"), f'{_usage["output_tokens"]:,}')
+        if _usage["by_model"]:
+            with st.expander(t("usage_by_model")):
+                for m, stats in _usage["by_model"].items():
+                    st.caption(
+                        f"`{m}`: calls={stats['calls']} | "
+                        f"in={stats['input_tokens']:,} out={stats['output_tokens']:,} | "
+                        f"${stats['cost_usd']:.4f}"
+                    )
+
 # Main content
 st.markdown(f'<div class="main-header">{t("app_title")}</div>', unsafe_allow_html=True)
 st.markdown(f'<div class="sub-header">{t("main_subheader")}</div>', unsafe_allow_html=True)

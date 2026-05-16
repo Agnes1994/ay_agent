@@ -143,7 +143,13 @@ async def run_agent(
     query_type: str = "",
     thread_id: str | None = None,
 ) -> AgentState:
-    """运行 agent 一轮。传入 thread_id 可在同一会话内继承上次的状态。"""
+    """运行 agent 一轮。传入 thread_id 可在同一会话内继承上次的状态。
+
+    每次调用前会清零 token 用量计数；调用方可在 run 结束后用
+    ``services.llm.get_usage_snapshot()`` 读出本轮的 LLM 用量与成本。
+    """
+    from services.llm import reset_usage  # 延迟导入避免在 import graph 时触发 LLM 模块初始化
+    reset_usage()
     state = _initial_state(query, force_intent, force_refresh, query_type)
     result = await graph.ainvoke(state, config=_config(thread_id))
     return result

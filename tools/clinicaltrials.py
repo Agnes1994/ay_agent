@@ -14,15 +14,12 @@ async def search_studies(
     max_results: int | None = None,
 ) -> list[dict]:
     max_results = max_results or settings.clinicaltrials_max_results
+    # 注意：CT.gov v2 API 的 ``fields`` 别名（NCTId/BriefTitle/...）已被收紧，
+    # 旧写法会触发 403。这里改为返回完整对象，由 _parse_study 解出需要的字段。
     params = {
         "query.term": query,
         "pageSize": min(max_results, 100),
         "format": "json",
-        "fields": (
-            "NCTId,BriefTitle,OverallStatus,Phase,LeadSponsorName,"
-            "StartDate,PrimaryCompletionDate,Condition,InterventionName,"
-            "EnrollmentCount,StudyType,BriefSummary"
-        ),
     }
     if condition:
         params["query.cond"] = condition

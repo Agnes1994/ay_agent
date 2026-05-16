@@ -11,13 +11,35 @@
 - [x] **P0-3** 强制 evidence + `generate_json` + grounding 校验 + 证据索引 — `37c07e3`
 - [x] **P0-4** `run_agent_stream` + `iter_async` + Streamlit `st.status` — `cc5a1f9`
 - [x] **P0-5** `tools_spec.py` + `agent_loop.py` ReAct 循环 + `deep_research` intent — `e1ddd99`
-- [ ] P1-1 ~ P1-5（评测集 / 检索质量 / 速率限制 / 可观测性 / KG 固化）
-- [ ] P2-1 ~ P2-3（测试基础设施 / 部署 / 产品层）
+- [x] **P1-1** 评测集（demo 冲刺提前，12 条 golden query + CSV/MD 报告） — `evals/queries.yaml`、`evals/run.py`
+- [ ] P1-2 检索质量（保留，未做）
+- [ ] P1-3 速率限制（保留，未做）
+- [ ] P1-4 可观测性（保留，未做）
+- [x] **P1-5** KG schema 白名单 + provenance 数据血缘（demo 冲刺提前） — see `services/knowledge_graph.py`
+- [ ] P2-1 测试基础设施（保留）
+- [x] **P2-2** Docker + docker-compose（demo 冲刺提前） — `Dockerfile`、`docker-compose.yml`
+- [ ] P2-3 产品层（保留）
 
-> P0 已全部交付。建议用 `streamlit run app.py` 实跑一次端到端，重点验证：
+### Demo 冲刺新增（面向 JD：生命科学数据基座工程师）
+
+- [x] **D-0** Golden Query 评测集 + 自动报告 — `evals/queries.yaml`、`evals/run.py`
+  - 12 条覆盖 drug/target/disease/biomarker/compare/pipeline/patent/regulatory/lit/kg/edge
+  - 指标：intent 准确率 / recall / citation rate / P95 延迟 / forbidden 违规
+- [x] **D-1** 预训练数据 mini Pipeline — `pipelines/pretrain_data/build.py`
+  - 清洗 + PMID/文本双重去重 + 长度/字符占比质控 + JSONL + `_manifest.json`（含 git_commit）
+- [x] **D-2** Snakemake 编排 — `workflows/pretrain.smk`
+  - 多主题（GLP-1 / EGFR / PD-1）并行 + 顶层 `_index.json` 汇总血缘
+- [x] **D-3** KG provenance UI — `pages/3_Knowledge_Graph.py`
+  - 节点详情展示可点击的来源链接（PubMed / CT.gov / Patents）
+- [x] **D-4** 面试讲解材料 — `docs/DEMO.md`
+  - 架构图 + JD 对齐矩阵 + 5 分钟演示脚本 + 7 个常见追问预备答案
+
+> P0 + Demo 冲刺已全部交付。建议用 `docker compose up -d --build` 实跑一次端到端，重点验证：
 > 1. 全量搜索的 `st.status` 阶段事件可见；
 > 2. 报告末尾出现"证据索引" section，PubMed / CT.gov / Patents 链接可点；
-> 3. 输入开放对比类 query（如"对比 GLP-1R 和 GIPR 在肥胖适应症的在研药物"）走到 `deep_research` → `agent_loop`。
+> 3. KG 页面节点详情展示 provenance 可点击来源；
+> 4. `python -m pipelines.pretrain_data.build --limit 50` 产出 JSONL + manifest；
+> 5. 输入开放对比类 query（如"对比 GLP-1R 和 GIPR 在肥胖适应症的在研药物"）走到 `deep_research` → `agent_loop`。
 
 ---
 

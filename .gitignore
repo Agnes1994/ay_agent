@@ -5,6 +5,10 @@ __pycache__/
 .vscode/
 data/chroma_db/
 data/cache/
+data/checkpoints/
+data/pretrain/
+data/traces/
+evals/results/
 *.egg-info/
 dist/
 build/

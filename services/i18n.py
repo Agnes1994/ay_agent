@@ -203,6 +203,15 @@ UI_TEXT = {
     "cache_3_days": {"zh": "3 天", "en": "3 days"},
     "cache_7_days": {"zh": "7 天", "en": "7 days"},
     "cache_30_days": {"zh": "30 天", "en": "30 days"},
+    "usage_header": {"zh": "本次会话用量", "en": "Session Usage"},
+    "usage_calls": {"zh": "调用次数", "en": "Calls"},
+    "usage_input": {"zh": "输入 tokens", "en": "Input tokens"},
+    "usage_output": {"zh": "输出 tokens", "en": "Output tokens"},
+    "usage_cost": {"zh": "估算成本 (USD)", "en": "Cost (USD)"},
+    "usage_by_model": {"zh": "按模型拆分", "en": "By model"},
+    "provenance_header": {"zh": "数据血缘", "en": "Provenance"},
+    "no_provenance": {"zh": "未标注血缘", "en": "no provenance"},
+    "provenance_caption": {"zh": "每个节点的支撑证据来源（PubMed PMID、ClinicalTrials NCT、专利号等），用于数据血缘追踪。", "en": "Sources supporting each node (PubMed PMID, ClinicalTrials NCT, patent IDs), used for data lineage tracking."},
 }
 
 

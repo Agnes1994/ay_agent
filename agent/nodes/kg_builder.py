@@ -1,4 +1,9 @@
-"""Knowledge Graph builder node - extracts entities and writes to Neo4j."""
+"""Knowledge Graph builder node - extracts entities and writes to Neo4j.
+
+每条 entity / relation 都会带 ``provenance`` 字段（``list[str]``，形如
+``["pubmed:12345", "trial:NCT00012345"]``），在写入 Neo4j 时与已有 provenance
+合并去重，从而实现数据血缘追踪。
+"""
 
 import asyncio
 
@@ -52,34 +57,36 @@ async def run(state: AgentState) -> dict:
 
 
 def _upsert_entity(entity: dict) -> None:
-    """Upsert an entity to Neo4j based on its type."""
+    """Upsert an entity to Neo4j based on its type，并带上 provenance。"""
     name = entity.get("name", "")
     etype = entity.get("type", "")
     props = entity.get("properties", {})
+    provenance = entity.get("provenance", []) or []
 
     if not name:
         return
 
     try:
         if etype == "Drug":
-            kg.upsert_drug({"name": name, **props})
+            kg.upsert_drug({"name": name, **props}, provenance=provenance)
         elif etype == "Target":
-            kg.upsert_target({"name": name, **props})
+            kg.upsert_target({"name": name, **props}, provenance=provenance)
         elif etype == "Disease":
-            kg.upsert_disease({"name": name, **props})
+            kg.upsert_disease({"name": name, **props}, provenance=provenance)
         elif etype == "Company":
-            kg.upsert_company({"name": name, **props})
+            kg.upsert_company({"name": name, **props}, provenance=provenance)
         elif etype == "ClinicalTrial":
-            kg.upsert_clinical_trial({"nct_id": name, **props})
+            kg.upsert_clinical_trial({"nct_id": name, **props}, provenance=provenance)
     except Exception:
         pass
 
 
 def _upsert_relation(rel: dict) -> None:
-    """Create a relationship in Neo4j."""
+    """Create a relationship in Neo4j，并带上 provenance。"""
     source = rel.get("source", "")
     target = rel.get("target", "")
     rel_type = rel.get("relation_type", "")
+    provenance = rel.get("provenance", []) or []
 
     if not (source and target and rel_type):
         return
@@ -105,6 +112,7 @@ def _upsert_relation(rel: dict) -> None:
             rel_type,
             to_label, to_key, target,
             rel.get("properties"),
+            provenance=provenance,
         )
     except Exception:
         pass

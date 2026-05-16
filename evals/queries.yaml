@@ -1,0 +1,158 @@
+# Golden Query 评测集
+# ===================
+# 用于回归测试与质量监控。每条 query 给出预期意图、必须命中的关键事实，以及禁止出现的幻觉。
+#
+# 字段说明
+# --------
+# id              : 短稳定标识，便于在 CSV 中定位单条 case
+# query           : 真实用户输入
+# query_type      : 类型提示 ("drug"|"target"|"disease"|"biomarker"|"")，影响 Router 路由
+# expected_intent : 期望 Agent 路由到的 intent；与 AgentState.intent 字面对齐
+# must_mention    : 期望在最终 state 中出现的关键事实（PMID/NCT/药物/靶点/公司）
+#                   评测时会在 pubmed_results、clinical_trials、drug_names、targets
+#                   以及 report_markdown 中做大小写不敏感匹配，命中率即 retrieval recall
+# forbidden       : 不应出现在报告中的字符串（幻觉触发词，例如错误公司归属）
+# notes           : 备注，仅给人看
+#
+# 评测时长说明：12 条 query 全跑大约耗时 8~15 分钟（取决于 LLM 与外网带宽），
+# 适合面试现场口播的"我有客观指标"叙事 + 提交 PR 前的快速 sanity check。
+
+version: 1
+queries:
+  # ---------- 1. 药物名直查（最简单的 happy path）----------
+  - id: drug_semaglutide
+    query: "semaglutide"
+    query_type: drug
+    expected_intent: full_report
+    must_mention:
+      - "GLP-1"
+      - "Novo Nordisk"
+      - "Ozempic"
+    forbidden:
+      - "Eli Lilly"            # 错误归属（Lilly 的 GLP-1 是 tirzepatide）
+    notes: "经典 GLP-1RA，应能稳定走完 full_report 流水线"
+
+  # ---------- 2. 靶点查询 ----------
+  - id: target_glp1r
+    query: "GLP-1R"
+    query_type: target
+    expected_intent: full_report
+    must_mention:
+      - "GLP-1"
+      - "semaglutide"
+      - "obesity"
+    forbidden: []
+    notes: "验证 target_kb 是否把靶点扩展到代表性药物"
+
+  # ---------- 3. 疾病查询 ----------
+  - id: disease_t2dm
+    query: "type 2 diabetes"
+    query_type: disease
+    expected_intent: full_report
+    must_mention:
+      - "GLP-1"
+      - "metformin"
+    forbidden: []
+    notes: "疾病 → 应补出代表性药物用于 trial 检索"
+
+  # ---------- 4. 别名归一化（TNF-a / TNF-alpha / TNFα）----------
+  - id: alias_tnf_alpha
+    query: "TNF-alpha"
+    query_type: target
+    expected_intent: full_report
+    must_mention:
+      - "TNF"
+      - "adalimumab"
+    forbidden: []
+    notes: "验证 query_mapper 别名归一化是否生效"
+
+  # ---------- 5. Biomarker 类（不应直接映射成药物）----------
+  - id: biomarker_ca125
+    query: "CA125"
+    query_type: biomarker
+    expected_intent: full_report
+    must_mention:
+      - "ovarian"
+    forbidden:
+      - "approved by FDA as a drug"   # CA125 是 biomarker，不应被当成药物
+    notes: "biomarker 类型不应被错误路由到 drug 路径"
+
+  # ---------- 6. 对比类（应走 deep_research / ReAct loop）----------
+  - id: compare_glp1_gipr
+    query: "对比 GLP-1R 和 GIPR 在肥胖适应症的在研药物，哪些公司处于领先"
+    query_type: ""
+    expected_intent: deep_research
+    must_mention:
+      - "tirzepatide"
+      - "Eli Lilly"
+      - "GIPR"
+      - "GLP-1"
+    forbidden: []
+    notes: "ReAct 工具循环的核心 demo 用例：多次检索 + 综合归纳"
+
+  # ---------- 7. 自然语言管线扫描 ----------
+  - id: pipeline_pd1
+    query: "PD-1 抑制剂目前在中国有哪些进入 III 期的国产药物"
+    query_type: ""
+    expected_intent: full_report
+    must_mention:
+      - "PD-1"
+      - "tislelizumab"      # BeiGene
+      - "sintilimab"        # Innovent
+    forbidden: []
+    notes: "中国市场知识 + phase 过滤"
+
+  # ---------- 8. 专利侧 ----------
+  - id: patent_glp1
+    query: "GLP-1 receptor agonist patents"
+    query_type: ""
+    expected_intent: patent
+    must_mention:
+      - "Novo Nordisk"
+      - "patent"
+    forbidden: []
+    notes: "应路由到 patent 节点，返回专利结果而非临床试验"
+
+  # ---------- 9. 监管状态 ----------
+  - id: regulatory_tirzepatide
+    query: "tirzepatide FDA approval"
+    query_type: drug
+    expected_intent: regulatory
+    must_mention:
+      - "Mounjaro"
+      - "FDA"
+      - "Eli Lilly"
+    forbidden: []
+    notes: "走 regulatory 节点，命中 openFDA"
+
+  # ---------- 10. 文献问答（短 query）----------
+  - id: lit_egfr_resistance
+    query: "EGFR T790M resistance mechanism"
+    query_type: target
+    expected_intent: literature
+    must_mention:
+      - "T790M"
+      - "osimertinib"
+      - "EGFR"
+    forbidden: []
+    notes: "应走文献检索 + RAG 问答路径"
+
+  # ---------- 11. 知识图谱查询 ----------
+  - id: kg_drug_company
+    query: "semaglutide 是哪家公司开发的"
+    query_type: ""
+    expected_intent: kg_query
+    must_mention:
+      - "Novo Nordisk"
+    forbidden: []
+    notes: "应优先用 KG 而不是重新拉文献"
+
+  # ---------- 12. 边界 / 未知输入（鲁棒性）----------
+  - id: edge_unknown_xyz
+    query: "XYZ-9999"
+    query_type: ""
+    expected_intent: full_report
+    must_mention: []
+    forbidden:
+      - "approved by FDA"     # 不存在的药不应被瞎编为获批
+    notes: "未知 query：不应崩溃，不应幻觉获批信息"

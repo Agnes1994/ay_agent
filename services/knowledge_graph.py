@@ -54,76 +54,93 @@ def init_schema():
             s.run(cypher)
 
 
+# --- Provenance helpers ---
+
+def _clean_provenance(provenance: list[str] | None) -> list[str]:
+    """规范化 provenance 列表：去空、去重、保持顺序。
+
+    格式约定：每个元素形如 ``"<source>:<id>"``，例如 ``"pubmed:12345"``、
+    ``"trial:NCT00012345"``、``"patent:US1234567A1"``、``"fda:..."``、``"nmpa:..."``。
+    """
+    if not provenance:
+        return []
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for item in provenance:
+        if not item or not isinstance(item, str):
+            continue
+        item = item.strip()
+        if item and item not in seen:
+            seen.add(item)
+            cleaned.append(item)
+    return cleaned
+
+
+def _merge_provenance_cypher(var: str) -> str:
+    """生成把 ``$provenance`` 与节点已有 provenance 合并去重的 Cypher 片段。
+
+    使用纯 Cypher 不依赖 APOC，保证在 Neo4j Community 默认部署下也能工作。
+    """
+    return (
+        f"WITH {var}, coalesce({var}.provenance, []) + $provenance AS combined "
+        f"WITH {var}, reduce(acc = [], x IN combined | "
+        f"  CASE WHEN x IS NULL OR x IN acc THEN acc ELSE acc + x END) AS deduped "
+        f"SET {var}.provenance = deduped"
+    )
+
+
 # --- Entity upsert ---
 
-def upsert_drug(drug: dict) -> None:
-    cypher = """
-    MERGE (d:Drug {name: $name})
-    SET d += $props
-    """
-    props = {k: v for k, v in drug.items() if k != "name" and not isinstance(v, (list, dict))}
+def _upsert_node(
+    label: str,
+    key_field: str,
+    key_value: str,
+    props: dict,
+    provenance: list[str] | None = None,
+) -> None:
+    """通用节点 upsert：MERGE 节点 + 合并属性 + 合并 provenance。"""
+    if not key_value:
+        return
+    flat_props = {
+        k: v for k, v in props.items()
+        if k not in (key_field, "provenance") and not isinstance(v, (list, dict))
+    }
+    prov = _clean_provenance(provenance)
+    cypher = (
+        f"MERGE (n:{label} {{{key_field}: $key_value}}) "
+        f"SET n += $props "
+        f"{_merge_provenance_cypher('n')}"
+    )
     with session() as s:
-        s.run(cypher, name=drug["name"], props=props)
+        s.run(cypher, key_value=key_value, props=flat_props, provenance=prov)
 
 
-def upsert_target(target: dict) -> None:
-    cypher = """
-    MERGE (t:Target {name: $name})
-    SET t += $props
-    """
-    props = {k: v for k, v in target.items() if k != "name" and not isinstance(v, (list, dict))}
-    with session() as s:
-        s.run(cypher, name=target["name"], props=props)
+def upsert_drug(drug: dict, provenance: list[str] | None = None) -> None:
+    _upsert_node("Drug", "name", drug.get("name", ""), drug, provenance)
 
 
-def upsert_disease(disease: dict) -> None:
-    cypher = """
-    MERGE (dis:Disease {name: $name})
-    SET dis += $props
-    """
-    props = {k: v for k, v in disease.items() if k != "name" and not isinstance(v, (list, dict))}
-    with session() as s:
-        s.run(cypher, name=disease["name"], props=props)
+def upsert_target(target: dict, provenance: list[str] | None = None) -> None:
+    _upsert_node("Target", "name", target.get("name", ""), target, provenance)
 
 
-def upsert_company(company: dict) -> None:
-    cypher = """
-    MERGE (c:Company {name: $name})
-    SET c += $props
-    """
-    props = {k: v for k, v in company.items() if k != "name" and not isinstance(v, (list, dict))}
-    with session() as s:
-        s.run(cypher, name=company["name"], props=props)
+def upsert_disease(disease: dict, provenance: list[str] | None = None) -> None:
+    _upsert_node("Disease", "name", disease.get("name", ""), disease, provenance)
 
 
-def upsert_clinical_trial(trial: dict) -> None:
-    cypher = """
-    MERGE (ct:ClinicalTrial {nct_id: $nct_id})
-    SET ct += $props
-    """
-    props = {k: v for k, v in trial.items() if k != "nct_id" and not isinstance(v, (list, dict))}
-    with session() as s:
-        s.run(cypher, nct_id=trial["nct_id"], props=props)
+def upsert_company(company: dict, provenance: list[str] | None = None) -> None:
+    _upsert_node("Company", "name", company.get("name", ""), company, provenance)
 
 
-def upsert_patent(patent: dict) -> None:
-    cypher = """
-    MERGE (p:Patent {patent_id: $patent_id})
-    SET p += $props
-    """
-    props = {k: v for k, v in patent.items() if k != "patent_id" and not isinstance(v, (list, dict))}
-    with session() as s:
-        s.run(cypher, patent_id=patent["patent_id"], props=props)
+def upsert_clinical_trial(trial: dict, provenance: list[str] | None = None) -> None:
+    _upsert_node("ClinicalTrial", "nct_id", trial.get("nct_id", ""), trial, provenance)
 
 
-def upsert_publication(pub: dict) -> None:
-    cypher = """
-    MERGE (pub:Publication {pmid: $pmid})
-    SET pub += $props
-    """
-    props = {k: v for k, v in pub.items() if k != "pmid" and not isinstance(v, (list, dict))}
-    with session() as s:
-        s.run(cypher, pmid=pub["pmid"], props=props)
+def upsert_patent(patent: dict, provenance: list[str] | None = None) -> None:
+    _upsert_node("Patent", "patent_id", patent.get("patent_id", ""), patent, provenance)
+
+
+def upsert_publication(pub: dict, provenance: list[str] | None = None) -> None:
+    _upsert_node("Publication", "pmid", pub.get("pmid", ""), pub, provenance)
 
 
 # --- Relationship creation ---
@@ -137,20 +154,21 @@ def create_relationship(
     to_key: str,
     to_value: str,
     properties: dict | None = None,
+    provenance: list[str] | None = None,
 ) -> None:
-    """Create a relationship between two nodes."""
-    props_clause = ""
-    params = {"from_val": from_value, "to_val": to_value}
+    """Create a relationship between two nodes，同时合并 provenance。"""
+    params = {"from_val": from_value, "to_val": to_value, "provenance": _clean_provenance(provenance)}
+    set_clauses = [_merge_provenance_cypher("r")]
     if properties:
-        props_clause = " SET r += $props"
+        set_clauses.insert(0, "SET r += $props")
         params["props"] = properties
 
-    cypher = f"""
-    MATCH (a:{from_label} {{{from_key}: $from_val}})
-    MATCH (b:{to_label} {{{to_key}: $to_val}})
-    MERGE (a)-[r:{rel_type}]->(b)
-    {props_clause}
-    """
+    cypher = (
+        f"MATCH (a:{from_label} {{{from_key}: $from_val}}) "
+        f"MATCH (b:{to_label} {{{to_key}: $to_val}}) "
+        f"MERGE (a)-[r:{rel_type}]->(b) "
+        + " ".join(set_clauses)
+    )
     with session() as s:
         s.run(cypher, **params)
 
@@ -162,6 +180,24 @@ def run_cypher(cypher: str, params: dict | None = None) -> list[dict]:
     with session() as s:
         result = s.run(cypher, **(params or {}))
         return [dict(record) for record in result]
+
+
+def get_node_provenance(label: str, key_field: str, key_value: str) -> list[str]:
+    """读取单个节点的 provenance 列表（已去重）。
+
+    Args:
+        label: 节点 label，如 "Drug"
+        key_field: 主键字段名，如 "name" / "nct_id"
+        key_value: 主键值
+    """
+    cypher = (
+        f"MATCH (n:{label} {{{key_field}: $key_value}}) "
+        f"RETURN coalesce(n.provenance, []) AS provenance"
+    )
+    records = run_cypher(cypher, {"key_value": key_value})
+    if not records:
+        return []
+    return _clean_provenance(records[0].get("provenance", []))
 
 
 def get_drug_network(drug_name: str) -> dict:
@@ -222,9 +258,17 @@ def get_full_graph(limit: int = 200) -> dict:
         tgt_name = _node_name(rec["target_props"], rec["target_type"])
 
         if src_name not in nodes:
-            nodes[src_name] = {"name": src_name, "type": rec["source_type"]}
+            nodes[src_name] = {
+                "name": src_name,
+                "type": rec["source_type"],
+                "provenance": _clean_provenance(rec["source_props"].get("provenance")),
+            }
         if tgt_name not in nodes:
-            nodes[tgt_name] = {"name": tgt_name, "type": rec["target_type"]}
+            nodes[tgt_name] = {
+                "name": tgt_name,
+                "type": rec["target_type"],
+                "provenance": _clean_provenance(rec["target_props"].get("provenance")),
+            }
 
         edges.append({
             "source": src_name,
@@ -249,24 +293,29 @@ def load_seed_data():
     import json
     from pathlib import Path
 
+    seed_provenance = ["seed:glp1_demo"]
+
     # Load drugs
     drugs_path = Path("data/seed/glp1_drugs.json")
     if drugs_path.exists():
         with open(drugs_path, "r", encoding="utf-8") as f:
             drugs = json.load(f)
         for drug in drugs:
-            upsert_drug({"name": drug["generic_name"], "mechanism": drug["mechanism"], "route": ", ".join(drug.get("route", [])), "status": drug["status"], "phase": drug["phase"]})
+            upsert_drug(
+                {"name": drug["generic_name"], "mechanism": drug["mechanism"], "route": ", ".join(drug.get("route", [])), "status": drug["status"], "phase": drug["phase"]},
+                provenance=seed_provenance,
+            )
             # Company
-            upsert_company({"name": drug["company"]})
-            create_relationship("Drug", "name", drug["generic_name"], "DEVELOPED_BY", "Company", "name", drug["company"])
+            upsert_company({"name": drug["company"]}, provenance=seed_provenance)
+            create_relationship("Drug", "name", drug["generic_name"], "DEVELOPED_BY", "Company", "name", drug["company"], provenance=seed_provenance)
             # Targets
             for target_name in drug.get("targets", []):
-                upsert_target({"name": target_name})
-                create_relationship("Drug", "name", drug["generic_name"], "TARGETS", "Target", "name", target_name)
+                upsert_target({"name": target_name}, provenance=seed_provenance)
+                create_relationship("Drug", "name", drug["generic_name"], "TARGETS", "Target", "name", target_name, provenance=seed_provenance)
             # Indications
             for indication in drug.get("indications", []):
-                upsert_disease({"name": indication})
-                create_relationship("Drug", "name", drug["generic_name"], "TREATS", "Disease", "name", indication)
+                upsert_disease({"name": indication}, provenance=seed_provenance)
+                create_relationship("Drug", "name", drug["generic_name"], "TREATS", "Disease", "name", indication, provenance=seed_provenance)
 
     # Load targets with disease associations
     targets_path = Path("data/seed/glp1_targets.json")
@@ -280,10 +329,10 @@ def load_seed_data():
                 "gene_symbol": target.get("gene_symbol", ""),
                 "uniprot_id": target.get("uniprot_id", ""),
                 "type": target.get("type", ""),
-            })
+            }, provenance=seed_provenance)
             for disease in target.get("associated_diseases", []):
-                upsert_disease({"name": disease["name"], "mesh_id": disease.get("mesh_id", "")})
-                create_relationship("Target", "name", target["name"], "ASSOCIATED_WITH", "Disease", "name", disease["name"], {"evidence_level": disease.get("evidence_level", "")})
+                upsert_disease({"name": disease["name"], "mesh_id": disease.get("mesh_id", "")}, provenance=seed_provenance)
+                create_relationship("Target", "name", target["name"], "ASSOCIATED_WITH", "Disease", "name", disease["name"], {"evidence_level": disease.get("evidence_level", "")}, provenance=seed_provenance)
 
     # Load patents
     patents_path = Path("data/seed/glp1_patents.json")
@@ -297,8 +346,8 @@ def load_seed_data():
                 "assignee": patent.get("assignee", ""),
                 "filing_date": patent.get("filing_date", ""),
                 "expiry_estimate": patent.get("expiry_estimate", ""),
-            })
+            }, provenance=seed_provenance)
             drug_name = patent.get("drug", "")
             if drug_name:
                 # Try to match to existing drug
-                create_relationship("Drug", "name", drug_name, "PROTECTED_BY", "Patent", "patent_id", patent["patent_id"])
+                create_relationship("Drug", "name", drug_name, "PROTECTED_BY", "Patent", "patent_id", patent["patent_id"], provenance=seed_provenance)
