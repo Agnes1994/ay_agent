@@ -393,23 +393,51 @@ def generate_chart_configs(data: dict) -> list[dict]:
             }
         )
 
-    charts.append(
-        {
-            "type": "radar",
-            "title": {"zh": "种子药物对比", "en": "Seed Drug Comparison"},
-            "data": {
-                "categories": {
-                    "zh": ["HbA1c 降幅", "减重效果", "心血管获益", "口服可及性", "给药便利性", "安全性特征"],
-                    "en": ["HbA1c Reduction", "Weight Loss", "CV Benefit", "Oral Availability", "Dosing Convenience", "Safety Profile"],
+    # GLP-1 类药物雷达图：早期 demo 留下的静态对比数据，只在 query 与 GLP-1
+    # 真的相关时才渲染，避免在 TNF-a / EGFR 等其它适应症的报告里出现误导性的
+    # "种子药物对比"。维度（HbA1c / 减重 / CV 获益…）也只对 GLP-1 / 糖尿病有意义。
+    if _is_glp1_query(data):
+        charts.append(
+            {
+                "type": "radar",
+                "title": {
+                    "zh": "GLP-1 类药物对比（示例数据，非来自本次检索）",
+                    "en": "GLP-1 Drug Comparison (illustrative seed data, not from this query)",
                 },
-                "drugs": [
-                    {"name": {"zh": "司美格鲁肽", "en": "Semaglutide"}, "values": [9, 9, 8, 7, 8, 7]},
-                    {"name": {"zh": "替尔泊肽", "en": "Tirzepatide"}, "values": [10, 10, 7, 3, 8, 7]},
-                    {"name": {"zh": "利拉鲁肽", "en": "Liraglutide"}, "values": [7, 6, 8, 3, 5, 8]},
-                    {"name": {"zh": "度拉糖肽", "en": "Dulaglutide"}, "values": [7, 5, 7, 3, 9, 8]},
-                ],
-            },
-        }
-    )
+                "data": {
+                    "categories": {
+                        "zh": ["HbA1c 降幅", "减重效果", "心血管获益", "口服可及性", "给药便利性", "安全性特征"],
+                        "en": ["HbA1c Reduction", "Weight Loss", "CV Benefit", "Oral Availability", "Dosing Convenience", "Safety Profile"],
+                    },
+                    "drugs": [
+                        {"name": {"zh": "司美格鲁肽", "en": "Semaglutide"}, "values": [9, 9, 8, 7, 8, 7]},
+                        {"name": {"zh": "替尔泊肽", "en": "Tirzepatide"}, "values": [10, 10, 7, 3, 8, 7]},
+                        {"name": {"zh": "利拉鲁肽", "en": "Liraglutide"}, "values": [7, 6, 8, 3, 5, 8]},
+                        {"name": {"zh": "度拉糖肽", "en": "Dulaglutide"}, "values": [7, 5, 7, 3, 9, 8]},
+                    ],
+                },
+            }
+        )
 
     return charts
+
+
+_GLP1_KEYWORDS = {
+    "glp", "glp-1", "glp1", "glp-1r", "glp1r", "gipr", "gip",
+    "semaglutide", "tirzepatide", "liraglutide", "dulaglutide",
+    "ozempic", "wegovy", "mounjaro", "trulicity", "victoza", "saxenda",
+    "司美格鲁肽", "替尔泊肽", "利拉鲁肽", "度拉糖肽",
+}
+
+
+def _is_glp1_query(data: dict) -> bool:
+    """判断当前 query / 抽取的药名 / 靶点是否真的属于 GLP-1 范畴。
+
+    用关键字白名单做朴素匹配；命中即认为可以展示 GLP-1 雷达对比，否则跳过，
+    避免给 TNF-a / EGFR 等无关 query 渲染误导性的"种子药物对比"。
+    """
+    haystack_parts: list[str] = [str(data.get("query") or "")]
+    haystack_parts.extend(str(name) for name in data.get("drug_names") or [])
+    haystack_parts.extend(str(t) for t in data.get("targets") or [])
+    haystack = " ".join(haystack_parts).lower()
+    return any(kw in haystack for kw in _GLP1_KEYWORDS)

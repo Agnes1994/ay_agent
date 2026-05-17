@@ -25,6 +25,12 @@ logger = logging.getLogger(__name__)
 # Token 用量统计
 # ---------------------------------------------------------------------------
 
+# 单次 LLM 调用硬超时（秒）。Anthropic / OpenAI SDK 默认 timeout 都很宽松，
+# 网络抖动时会让 await 挂在 600s 不返回，进而拖垮整条 LangGraph。
+# 60s 对正常生成绰绰有余，超出说明真出问题了，让 @node_safe 提前接住。
+_LLM_CALL_TIMEOUT_S = 60.0
+
+
 # 价格表：USD per 1M tokens (input, output)。未知模型按 Sonnet 估算。
 # 数字会随 Anthropic / OpenAI 官方调整而漂移，仅用于 demo 展示量级，不保证精确。
 _PRICE_USD_PER_MTOK: dict[str, tuple[float, float]] = {
@@ -199,7 +205,7 @@ async def generate_text(
         payload = [{"role": "user", "content": user}]
 
     if provider == "anthropic":
-        client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
+        client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, timeout=_LLM_CALL_TIMEOUT_S)
         response = await client.messages.create(
             model=model,
             max_tokens=max_tokens,
@@ -210,7 +216,7 @@ async def generate_text(
         return response.content[0].text
 
     client = _get_async_openai_client()
-    response = await client.chat.completions.create(
+    response = await client.with_options(timeout=_LLM_CALL_TIMEOUT_S).chat.completions.create(
         model=model,
         max_tokens=max_tokens,
         messages=[{"role": "system", "content": system}, *payload],
@@ -235,7 +241,7 @@ def generate_text_sync(
         payload = [{"role": "user", "content": user}]
 
     if provider == "anthropic":
-        client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+        client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=_LLM_CALL_TIMEOUT_S)
         response = client.messages.create(
             model=model,
             max_tokens=max_tokens,
@@ -246,7 +252,7 @@ def generate_text_sync(
         return response.content[0].text
 
     client = _get_openai_client()
-    response = client.chat.completions.create(
+    response = client.with_options(timeout=_LLM_CALL_TIMEOUT_S).chat.completions.create(
         model=model,
         max_tokens=max_tokens,
         messages=[{"role": "system", "content": system}, *payload],
@@ -296,8 +302,14 @@ async def generate_json(
 
     优先使用 provider 的 structured output：
     - OpenAI / 兼容服务：response_format={"type": "json_object"}
-    - Anthropic：靠 prompt 约束 + JSON 提取
+    - Anthropic：assistant prefill ``{`` 强制 JSON 开头 + 严格 prompt 约束
     返回 None 表示 LLM 多次尝试都给不出可解析 JSON，调用方应走兜底逻辑。
+
+    Anthropic prefill 技巧
+    ----------------------
+    给 messages 追加一条 ``{"role": "assistant", "content": "{"}``，让模型从
+    左花括号开始续写。这样无论 prompt 多复杂，输出第一个 token 必然是 ``{``，
+    后续也只能继续合法 JSON。重新拼回 ``"{" + text`` 即可。
     """
     provider = _normalized_provider()
     model = settings.active_llm_model
@@ -306,18 +318,33 @@ async def generate_json(
     for attempt in range(retries + 1):
         try:
             if provider == "anthropic":
-                client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
+                client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, timeout=_LLM_CALL_TIMEOUT_S)
                 response = await client.messages.create(
                     model=model,
                     max_tokens=max_tokens,
-                    system=system + "\n\nReturn ONLY a valid JSON object. No prose, no code fences.",
-                    messages=[{"role": "user", "content": user}],
+                    system=(
+                        system
+                        + "\n\nReturn ONLY a single valid JSON object. "
+                        "No prose, no markdown, no code fences. "
+                        "If a field has no data, return an empty list/string instead of omitting it."
+                    ),
+                    messages=[
+                        {"role": "user", "content": user},
+                        {"role": "assistant", "content": "{"},
+                    ],
                 )
                 _record_usage(model, *_extract_anthropic_usage(response), label=f"{label}#{attempt + 1}")
-                text = response.content[0].text
+                stop_reason = getattr(response, "stop_reason", "")
+                if stop_reason == "max_tokens":
+                    logger.warning(
+                        "[generate_json:%s] hit max_tokens=%d, JSON 可能被截断；考虑调大 max_tokens",
+                        label, max_tokens,
+                    )
+                # 把 prefill 的 "{" 拼回去，构成完整 JSON
+                text = "{" + response.content[0].text
             else:
                 client = _get_async_openai_client()
-                response = await client.chat.completions.create(
+                response = await client.with_options(timeout=_LLM_CALL_TIMEOUT_S).chat.completions.create(
                     model=model,
                     max_tokens=max_tokens,
                     messages=[
@@ -333,9 +360,16 @@ async def generate_json(
             if parsed is not None:
                 return parsed
             last_err = "JSON parse failed"
+            # 把前 400 字符与末尾 200 字符落日志，便于定位是 prompt 跑偏还是被截断
+            preview_head = text[:400].replace("\n", "\\n")
+            preview_tail = text[-200:].replace("\n", "\\n") if len(text) > 400 else ""
+            logger.warning(
+                "[generate_json:%s] attempt %d 解析失败 | len=%d | head=%s | tail=%s",
+                label, attempt + 1, len(text), preview_head, preview_tail,
+            )
         except Exception as exc:  # noqa: BLE001 - 边界统一兜底
             last_err = f"{type(exc).__name__}: {exc}"
-            logger.warning("[generate_json] attempt %d failed: %s", attempt + 1, last_err)
+            logger.warning("[generate_json:%s] attempt %d failed: %s", label, attempt + 1, last_err)
 
     logger.error("[generate_json] giving up after %d attempts: %s", retries + 1, last_err)
     return None

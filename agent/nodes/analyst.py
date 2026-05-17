@@ -73,7 +73,8 @@ async def run(state: AgentState) -> dict:
     parsed = await generate_json(
         system=ANALYST_SYSTEM_PROMPT,
         user=f"Analyze the following competitive data for: {query}\n\n{context}",
-        max_tokens=3000,
+        max_tokens=4000,
+        label="analyst",
     )
 
     if not isinstance(parsed, dict):

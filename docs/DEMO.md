@@ -245,14 +245,95 @@ params = {
 
 `analyst` 的 JSON 失败属于 LLM 偶发性，依赖 ``services/llm.generate_json`` 已经实现的「retries=1 + 兜底正则提取首段 JSON + 最终返回 None」三道防线，配合 ``@node_safe`` 写入 `state.errors` 而不是抛崩。
 
-### ⚠️ 已知问题（2026-05-17 更新）
+### 三轮排错的完整路径（值得讲的部分）
 
-删 ``fields`` 参数后 **CT.gov 仍偶发 403**，怀疑是 IP / UA / 速率层面的策略收紧（与 ``fields`` 无关），需要进一步排查方向：
-1. 加 ``Accept: application/json`` 头 + 真实浏览器 UA；
-2. 给 ``tools/clinicaltrials.py`` 加 per-host 信号量限流（P1-3 范畴）；
-3. 用 CT.gov v1 兼容端点 ``/api/query/study_fields`` 做 fallback。
+CT.gov 修了一次没解，又跑了两轮才定位根因，演示了**"假设 → 最小复现 → 再修正"**的标准排错流程：
 
-当前选择**不阻塞 demo 提交**：错误收敛机制本来就是为这种第三方协议变更而设计的，把现状如实写进文档 + 留到下次会话再修。**这本身就是一个面试 talking point**：「我把数据源不稳定当成常态对待，而不是当成偶发 bug 来掩盖」。
+**第 1 轮 — 假设是 API 协议变更**
+- 删 ``fields`` 参数（v2 API 别名被收紧）
+- **结果**：仍然 403，假设错误
+
+**第 2 轮 — 假设是 UA 黑名单**
+- 用 PowerShell ``curl.exe`` 三种 UA 对比（默认 / 浏览器 / AY-Agent）
+- **结果**：三种 curl 全部 200 → UA 不是元凶
+
+**第 3 轮 — 最小复现脚本（``debug_ctgov.py``）**
+对比 ``httpx`` 6 种配置：
+
+```
+[A: 无 header]        status=403 bytes=134 server=-
+[B: AY-Agent/1.0]     status=403 bytes=134 server=-
+[C: Mozilla 浏览器UA]  status=403 bytes=134 server=-
+[D: AY-Agent+Accept]  status=403 bytes=134 server=-
+```
+
+**4 种 httpx 配置返回完全一致的 134 字节静态页 + 缺失 ``server`` 头**，但同 URL curl 一律 200 —— 这种"客户端无关的统一拒绝"是 **CDN 在 TLS 握手层做 JA3 指纹识别** 的典型特征。Akamai 在握手阶段就识别出"非浏览器/非 curl 的 Python 客户端"，HTTP 请求根本没到应用层。
+
+### 修复
+
+引入 ``curl_cffi``（curl-impersonate 的 Python 绑定），让 CT.gov 调用走 **Chrome 的 TLS 指纹**：
+
+```python
+# tools/clinicaltrials.py
+from curl_cffi import requests as ccr
+resp = ccr.get(url, params=params, impersonate="chrome", timeout=30)
+```
+
+**只换 CT.gov 这一处**，其他数据源（PubMed / FDA / NMPA / Patents）继续走原 ``tools.http_client`` 的 httpx + tenacity。原因：
+- 这是个 surgical fix，影响面最小；
+- ``curl_cffi`` 是同步库，没必要为其他能正常工作的 endpoint 改架构；
+- 磁盘缓存层（``get_cache`` / ``set_cache``）继续复用，CT.gov 调用的缓存策略与其他源一致。
+
+### 这次排错的面试 talking point
+
+> "排错最值得讲的不是答案，是收敛假设的过程：先怀疑协议、再怀疑 UA、最后写最小复现脚本对比 httpx vs curl，从'4 种 httpx 配置返回完全一致的固定 403 + 134 字节静态页 + 缺失 Server 头' 这个指纹反推到 **TLS 层 JA3 拦截**。修复用 ``curl_cffi`` 做 Chrome impersonation，只动一个文件、不影响其他数据源。这种 CDN bot mitigation 在做生信外部数据抓取时会高频遇到，提前知道有这个层级的检测能省半天。"
+
+---
+
+## 6.5 LLM 调用的三重鲁棒性（同一次 demo 现场暴露并修复）
+
+CT.gov 修通后，``analyst`` 节点又踩了两类 LLM 调用层问题。三次迭代下来，沉淀出一套通用的"LLM API 调用安全网"：
+
+### 问题 1：LLM 输出非 JSON
+**症状**：``[analyst] LLM 未返回可解析 JSON`` 反复出现，即便 prompt 已经强约束 "Return ONLY JSON"。
+
+**根因**：模型偶发产出 ``Here is the analysis:\n```json\n{...}\n```\n...`` 这种"礼貌前缀 + 代码围栏 + 尾部废话"，纯文本兜底正则也救不回来。
+
+**修复**：[services/llm.py](../services/llm.py) ``generate_json`` 用 **Anthropic prefill 技巧** —— 在 ``messages`` 里追加 ``{"role": "assistant", "content": "{"}``，模型只能从 ``{`` 续写，再把 ``"{" + text`` 拼回。比 prompt 约束硬一个数量级。
+
+### 问题 2：参数 schema 校验被错误信息掩盖
+**症状**：日志里 ``[generate_json] giving up after 2 attempts: BadRequestError 400: stop_sequences: each stop sequence must contain non-whitespace``。原本以为是 LLM 跑偏，加了 prefill 还是失败，根因在我加的 ``stop_sequences=["\n\n\n"]`` 不合法 —— Anthropic 拒收，根本没到推理那一步。
+
+**教训 + 修复**：
+- ``generate_json`` 的兜底层把所有失败归一成 "未返回可解析 JSON"，**掩盖了真实异常类型**。加了 ``[generate_json:<label>] 解析失败 | len=N | head=... | tail=...`` 的诊断日志，5 秒定位是 truncation 还是格式跑偏还是 API 拒绝。
+- 把不合法的 ``stop_sequences`` 删掉。
+
+### 问题 3：LLM 调用无 client-level timeout，网络抖动导致 graph 卡死 10 分钟
+**症状**：Streamlit 流式进度条停在 ``生成竞品分析`` 一动不动，``iter_async`` 默认 ``timeout=600s`` 单次 poll 超时才抛 ``TimeoutError``。
+
+**根因**：``anthropic.AsyncAnthropic()`` 默认 timeout 是 600s（几乎等于无限），网络一抖就吞掉整条 graph 的进度。
+
+**修复**：[services/llm.py](../services/llm.py) 给所有 4 个客户端实例显式加 ``timeout=60s``：
+
+```python
+_LLM_CALL_TIMEOUT_S = 60.0
+anthropic.AsyncAnthropic(api_key=..., timeout=_LLM_CALL_TIMEOUT_S)
+openai_client.with_options(timeout=_LLM_CALL_TIMEOUT_S)
+```
+
+最坏情况：所有节点的所有 LLM 调用都超时 → 5×60s = 5 分钟内全部失败 + 5 条 banner，比 10 分钟无声卡死好得多。
+
+### 总结：LLM 调用的三道防线
+
+| 层 | 解决什么 | 实现 |
+| --- | --- | --- |
+| 1. **输出格式约束** | LLM 不按 schema 输出 | Anthropic prefill ``{`` / OpenAI ``response_format=json_object`` |
+| 2. **诊断日志** | 真实异常被兜底吞掉 | ``[generate_json:<label>] head/tail 预览`` + ``stop_reason=max_tokens`` 警告 |
+| 3. **硬超时** | 网络挂起拖垮 graph | client-level ``timeout=60s`` + 节点级 ``@node_safe`` 兜底 |
+
+**面试 talking point**：
+
+> "LLM API 看着只是个 HTTP 调用，但生产里有三类故障必须分别防：输出不合规、参数被服务端拒、网络挂起。我这次 demo 现场都踩到了，每一道防线都对应一次真实故障。最值得记住的是第 2 点 —— **粗粒度的兜底（try/except 然后返回 None）会掩盖根因**，必须有 head/tail 预览这种细粒度日志才能 5 秒定位。"
 
 ### 为什么这段故事比"我没遇到 bug"更有说服力
 

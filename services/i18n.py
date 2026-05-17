@@ -209,6 +209,8 @@ UI_TEXT = {
     "usage_output": {"zh": "输出 tokens", "en": "Output tokens"},
     "usage_cost": {"zh": "估算成本 (USD)", "en": "Cost (USD)"},
     "usage_by_model": {"zh": "按模型拆分", "en": "By model"},
+    "usage_cached": {"zh": "本次结果命中缓存，未调用 LLM。", "en": "Result served from cache; no LLM call."},
+    "usage_idle": {"zh": "尚未跑过搜索，发起一次后这里会显示本次开销。", "en": "Run a search to see token usage and cost."},
     "provenance_header": {"zh": "数据血缘", "en": "Provenance"},
     "no_provenance": {"zh": "未标注血缘", "en": "no provenance"},
     "provenance_caption": {"zh": "每个节点的支撑证据来源（PubMed PMID、ClinicalTrials NCT、专利号等），用于数据血缘追踪。", "en": "Sources supporting each node (PubMed PMID, ClinicalTrials NCT, patent IDs), used for data lineage tracking."},

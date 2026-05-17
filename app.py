@@ -87,24 +87,30 @@ with st.sidebar:
     st.caption(f"{get_provider_label()} + LangGraph + Neo4j + ChromaDB")
 
     # 本次会话累计 LLM 用量 / 成本（demo 用，未来接入 P1-4 telemetry）
+    # 优先读 session_state（搜索完成时落进去）；fallback 到模块级 snapshot
     from services.llm import get_usage_snapshot
-    _usage = get_usage_snapshot()
-    if _usage["calls"]:
+    _usage = st.session_state.get("last_llm_usage") or get_usage_snapshot()
+    if _usage:
         st.divider()
         st.markdown(f"### \U0001f4b0 {t('usage_header')}")
-        col_a, col_b = st.columns(2)
-        col_a.metric(t("usage_calls"), _usage["calls"])
-        col_a.metric(t("usage_input"), f'{_usage["input_tokens"]:,}')
-        col_b.metric(t("usage_cost"), f'${_usage["cost_usd"]:.4f}')
-        col_b.metric(t("usage_output"), f'{_usage["output_tokens"]:,}')
-        if _usage["by_model"]:
-            with st.expander(t("usage_by_model")):
-                for m, stats in _usage["by_model"].items():
-                    st.caption(
-                        f"`{m}`: calls={stats['calls']} | "
-                        f"in={stats['input_tokens']:,} out={stats['output_tokens']:,} | "
-                        f"${stats['cost_usd']:.4f}"
-                    )
+        if _usage.get("cache_hit"):
+            st.caption(t("usage_cached"))
+        elif _usage.get("calls"):
+            col_a, col_b = st.columns(2)
+            col_a.metric(t("usage_calls"), _usage["calls"])
+            col_a.metric(t("usage_input"), f'{_usage["input_tokens"]:,}')
+            col_b.metric(t("usage_cost"), f'${_usage["cost_usd"]:.4f}')
+            col_b.metric(t("usage_output"), f'{_usage["output_tokens"]:,}')
+            if _usage["by_model"]:
+                with st.expander(t("usage_by_model")):
+                    for m, stats in _usage["by_model"].items():
+                        st.caption(
+                            f"`{m}`: calls={stats['calls']} | "
+                            f"in={stats['input_tokens']:,} out={stats['output_tokens']:,} | "
+                            f"${stats['cost_usd']:.4f}"
+                        )
+        else:
+            st.caption(t("usage_idle"))
 
 # Main content
 st.markdown(f'<div class="main-header">{t("app_title")}</div>', unsafe_allow_html=True)
@@ -126,6 +132,9 @@ if st.session_state.pop("run_search", False):
 
     from services.cache import get as cache_get, put as cache_put
 
+    # 新一次搜索开始：先清掉旧的用量快照，避免缓存命中时显示上一条 query 的数字
+    st.session_state.pop("last_llm_usage", None)
+
     # Check agent cache first
     cached_agent = None if force_refresh else cache_get("agent_full", query)
 
@@ -133,6 +142,11 @@ if st.session_state.pop("run_search", False):
         st.toast(t("cache_hit_query", query=query))
         st.session_state["search_result"] = cached_agent["search_result"]
         st.session_state["agent_data"] = cached_agent["agent_data"]
+        # 命中缓存这一次没有真实 LLM 调用，标记成本=0 让侧边栏显示一行说明
+        st.session_state["last_llm_usage"] = {
+            "calls": 0, "input_tokens": 0, "output_tokens": 0,
+            "cost_usd": 0.0, "by_model": {}, "cache_hit": True,
+        }
         st.rerun()
     else:
         try:
@@ -199,6 +213,15 @@ if st.session_state.pop("run_search", False):
 
             st.session_state["search_result"] = search_result
             st.session_state["agent_data"] = agent_data
+
+            # 把本次 run 的 LLM 用量快照存进 session_state，供侧边栏读取。
+            # 因为 Streamlit 渲染时侧边栏先于 search 执行，模块级 _usage 还没填入；
+            # 改走 session_state 保证侧边栏始终能看到最近一次 run 的成本。
+            try:
+                from services.llm import get_usage_snapshot as _snap
+                st.session_state["last_llm_usage"] = _snap()
+            except Exception:  # noqa: BLE001
+                pass
 
             cache_put("agent_full", query, {
                 "search_result": search_result,
