@@ -47,6 +47,7 @@ SECTION_LABELS = {
     "literature_findings": {"zh": "关键文献发现", "en": "Key Literature Findings"},
     "strategic_recommendations": {"zh": "战略建议", "en": "Strategic Recommendations"},
     "evidence_appendix": {"zh": "证据索引", "en": "Evidence Index"},
+    "kg_summary": {"zh": "知识图谱摘要", "en": "Knowledge Graph Summary"},
 }
 
 
@@ -258,6 +259,119 @@ def _attach_evidence_appendix(payload: dict, analysis: dict) -> dict:
     return payload
 
 
+_ENTITY_TYPE_LABELS = {
+    "Drug": {"zh": "药物", "en": "Drug"},
+    "Target": {"zh": "靶点", "en": "Target"},
+    "Disease": {"zh": "疾病", "en": "Disease"},
+    "Company": {"zh": "公司", "en": "Company"},
+    "ClinicalTrial": {"zh": "临床试验", "en": "Clinical Trial"},
+    "Patent": {"zh": "专利", "en": "Patent"},
+    "Publication": {"zh": "文献", "en": "Publication"},
+}
+
+
+def _build_kg_summary(data: dict) -> dict | None:
+    """根据 state 抽取的 entities / relations 构造知识图谱摘要 section。
+
+    展示：
+    - 按类型分布的实体数量；
+    - 按 provenance 数量排序的 top 10 高频实体（每条带支撑证据数）；
+    - 关系总数；
+    - 指向独立 Knowledge Graph 页面的指针，演示时一句话过渡到交互式视图。
+    """
+    entities = data.get("entities") or []
+    relations = data.get("relations") or []
+    if not entities and not relations:
+        return None
+
+    # 按类型分桶
+    by_type: dict[str, list[dict]] = {}
+    for ent in entities:
+        etype = ent.get("type") or "Unknown"
+        by_type.setdefault(etype, []).append(ent)
+
+    # 按 provenance 数量排序，取 top 10
+    def _prov_count(ent: dict) -> int:
+        return len(ent.get("provenance") or [])
+
+    top_entities = sorted(entities, key=_prov_count, reverse=True)[:10]
+
+    def _format_zh() -> str:
+        lines: list[str] = []
+        lines.append(f"共抽取 **{len(entities)} 个实体** / **{len(relations)} 条关系**，写入 Neo4j 知识图谱并附数据血缘。")
+        lines.append("")
+        # 按类型分布
+        if by_type:
+            lines.append("**按类型分布**：")
+            for etype in sorted(by_type, key=lambda k: -len(by_type[k])):
+                label = _ENTITY_TYPE_LABELS.get(etype, {}).get("zh") or etype
+                lines.append(f"- {label}：{len(by_type[etype])} 个")
+            lines.append("")
+        # Top 高频实体
+        if top_entities:
+            lines.append("**高频实体（按支撑证据数排序）**：")
+            for ent in top_entities:
+                name = ent.get("name") or "—"
+                etype = ent.get("type") or ""
+                label = _ENTITY_TYPE_LABELS.get(etype, {}).get("zh") or etype
+                cnt = _prov_count(ent)
+                cnt_str = f"{cnt} 条证据" if cnt else "无血缘"
+                lines.append(f"- {name}（{label}）— {cnt_str}")
+            lines.append("")
+        lines.append("> 完整交互式图谱及节点详情、可点击血缘链接见 **Knowledge Graph** 页面。")
+        return "\n".join(lines).strip()
+
+    def _format_en() -> str:
+        lines: list[str] = []
+        lines.append(f"Extracted **{len(entities)} entities** / **{len(relations)} relations**, persisted to Neo4j with provenance lineage.")
+        lines.append("")
+        if by_type:
+            lines.append("**Entities by type:**")
+            for etype in sorted(by_type, key=lambda k: -len(by_type[k])):
+                label = _ENTITY_TYPE_LABELS.get(etype, {}).get("en") or etype
+                lines.append(f"- {label}: {len(by_type[etype])}")
+            lines.append("")
+        if top_entities:
+            lines.append("**Top entities by provenance count:**")
+            for ent in top_entities:
+                name = ent.get("name") or "—"
+                etype = ent.get("type") or ""
+                label = _ENTITY_TYPE_LABELS.get(etype, {}).get("en") or etype
+                cnt = _prov_count(ent)
+                cnt_str = (f"{cnt} source" if cnt == 1 else f"{cnt} sources") if cnt else "no provenance"
+                lines.append(f"- {name} ({label}) — {cnt_str}")
+            lines.append("")
+        lines.append("> See the **Knowledge Graph** page for the full interactive graph and clickable provenance links.")
+        return "\n".join(lines).strip()
+
+    return {
+        "id": "kg_summary",
+        "title": SECTION_LABELS["kg_summary"],
+        "content": {"zh": _format_zh(), "en": _format_en()},
+    }
+
+
+def _attach_kg_summary(payload: dict, data: dict) -> dict:
+    """把 kg_summary section 追加到 payload，紧邻证据索引前面，便于阅读。"""
+    kg_section = _build_kg_summary(data)
+    if not kg_section:
+        return payload
+    sections = payload.get("sections") or []
+    sections = [s for s in sections if s.get("id") != "kg_summary"]
+    # 插在 evidence_appendix 之前；如果没有 evidence_appendix 就追加在最后
+    inserted = False
+    new_sections: list[dict] = []
+    for s in sections:
+        if s.get("id") == "evidence_appendix" and not inserted:
+            new_sections.append(kg_section)
+            inserted = True
+        new_sections.append(s)
+    if not inserted:
+        new_sections.append(kg_section)
+    payload["sections"] = new_sections
+    return payload
+
+
 async def generate_report_payload(data: dict) -> dict:
     query = data.get("query", "the queried drug/target")
     context = _build_report_context(data)
@@ -274,6 +388,7 @@ async def generate_report_payload(data: dict) -> dict:
             "sections": [],
         }
     payload = _normalize_payload(payload, query)
+    payload = _attach_kg_summary(payload, data)
     return _attach_evidence_appendix(payload, data.get("analysis") or {})
 
 
@@ -293,6 +408,7 @@ def generate_report_payload_sync(data: dict) -> dict:
             "sections": [],
         }
     payload = _normalize_payload(payload, query)
+    payload = _attach_kg_summary(payload, data)
     return _attach_evidence_appendix(payload, data.get("analysis") or {})
 
 

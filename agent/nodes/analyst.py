@@ -73,7 +73,9 @@ async def run(state: AgentState) -> dict:
     parsed = await generate_json(
         system=ANALYST_SYSTEM_PROMPT,
         user=f"Analyze the following competitive data for: {query}\n\n{context}",
-        max_tokens=4000,
+        # 实测 semaglutide 这类丰富 query 会产出 14k+ 字符的双语 + 多 finding JSON，
+        # 4000 tokens 会被截断；8000 给足空间，按 Sonnet $15/MTok 单次约 $0.12，可接受。
+        max_tokens=8000,
         label="analyst",
     )
 

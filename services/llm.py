@@ -27,8 +27,12 @@ logger = logging.getLogger(__name__)
 
 # 单次 LLM 调用硬超时（秒）。Anthropic / OpenAI SDK 默认 timeout 都很宽松，
 # 网络抖动时会让 await 挂在 600s 不返回，进而拖垮整条 LangGraph。
-# 60s 对正常生成绰绰有余，超出说明真出问题了，让 @node_safe 提前接住。
-_LLM_CALL_TIMEOUT_S = 60.0
+#
+# 调优历史：
+# - 初版 60s：太紧，reporter 生成 5000-token 双语报告时网络一抖就 APITimeoutError
+# - 当前 180s：兼顾"网络挂死能尽快抛出" + "正常长生成有余量"
+# - 单次调用希望更短的，传 ``call_timeout`` 参数局部覆盖
+_LLM_CALL_TIMEOUT_S = 180.0
 
 
 # 价格表：USD per 1M tokens (input, output)。未知模型按 Sonnet 估算。
@@ -314,25 +318,47 @@ async def generate_json(
     provider = _normalized_provider()
     model = settings.active_llm_model
 
+    # 某些 Anthropic 模型（thinking / extended reasoning 类）不支持 assistant
+    # message prefill；首次 400 后切换到无 prefill 模式并记忆，整轮重试都不再带。
+    use_prefill = True
+    strict_system = (
+        "\n\nReturn ONLY a single valid JSON object. "
+        "No prose, no markdown, no code fences. "
+        "If a field has no data, return an empty list/string instead of omitting it."
+    )
+
     last_err: str = ""
     for attempt in range(retries + 1):
         try:
             if provider == "anthropic":
                 client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, timeout=_LLM_CALL_TIMEOUT_S)
-                response = await client.messages.create(
-                    model=model,
-                    max_tokens=max_tokens,
-                    system=(
-                        system
-                        + "\n\nReturn ONLY a single valid JSON object. "
-                        "No prose, no markdown, no code fences. "
-                        "If a field has no data, return an empty list/string instead of omitting it."
-                    ),
-                    messages=[
-                        {"role": "user", "content": user},
-                        {"role": "assistant", "content": "{"},
-                    ],
-                )
+                messages: list[dict[str, Any]] = [{"role": "user", "content": user}]
+                if use_prefill:
+                    messages.append({"role": "assistant", "content": "{"})
+                try:
+                    response = await client.messages.create(
+                        model=model,
+                        max_tokens=max_tokens,
+                        system=system + strict_system,
+                        messages=messages,
+                    )
+                except anthropic.BadRequestError as exc:
+                    # 当前模型不支持 prefill —— 降级到无 prefill，重新发一次
+                    msg = str(exc).lower()
+                    if use_prefill and "prefill" in msg:
+                        logger.info(
+                            "[generate_json:%s] 模型不支持 prefill，降级到纯 prompt 约束",
+                            label,
+                        )
+                        use_prefill = False
+                        response = await client.messages.create(
+                            model=model,
+                            max_tokens=max_tokens,
+                            system=system + strict_system,
+                            messages=[{"role": "user", "content": user}],
+                        )
+                    else:
+                        raise
                 _record_usage(model, *_extract_anthropic_usage(response), label=f"{label}#{attempt + 1}")
                 stop_reason = getattr(response, "stop_reason", "")
                 if stop_reason == "max_tokens":
@@ -340,8 +366,9 @@ async def generate_json(
                         "[generate_json:%s] hit max_tokens=%d, JSON 可能被截断；考虑调大 max_tokens",
                         label, max_tokens,
                     )
-                # 把 prefill 的 "{" 拼回去，构成完整 JSON
-                text = "{" + response.content[0].text
+                # 用 prefill 时把开头的 "{" 拼回去；不用 prefill 则直接用原文
+                raw_text = response.content[0].text
+                text = ("{" + raw_text) if use_prefill else raw_text
             else:
                 client = _get_async_openai_client()
                 response = await client.with_options(timeout=_LLM_CALL_TIMEOUT_S).chat.completions.create(
